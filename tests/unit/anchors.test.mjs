@@ -12,7 +12,7 @@ function documentWithElements() {
   const doc = { querySelectorAll: selector => ids.get(selector) ?? [] };
   function add(tag, parent, attributes = {}, bounds = box(0, 0, 100, 100)) {
     const element = {
-      localName: tag, id: attributes.id ?? '', ownerDocument: doc, parentElement: parent,
+      localName: tag, id: attributes.id ?? '', getRootNode: () => doc, parentElement: parent,
       children: [], attributes: Object.entries(attributes).map(([name, value]) => ({ name, value })),
       getAttribute: name => attributes[name] ?? null, getBoundingClientRect: () => bounds,
     };

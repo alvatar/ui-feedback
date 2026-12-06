@@ -25,6 +25,8 @@ export function serializeAnchor(anchor) {
   const rectangle = Object.hasOwn(anchor, 'rect');
   if (rectangle === Object.hasOwn(anchor, 'point') ||
       typeof anchor.selector !== 'string' || !anchor.selector.trim() ||
+      (Object.hasOwn(anchor, 'shadowHosts') && (!Array.isArray(anchor.shadowHosts) ||
+        !anchor.shadowHosts.every(selector => typeof selector === 'string' && selector.trim()))) ||
       !shape(rectangle ? anchor.rect : anchor.point, rectangle) ||
       !shape(anchor.fallback, rectangle) || !size(anchor.fallback.viewport) ||
       !size(anchor.viewport) || !positive(anchor.viewport.devicePixelRatio) ||
