@@ -1,0 +1,66 @@
+import { admin } from '../support/service.mjs';
+import { expect, join, mark, markPoint, post, test } from './support.mjs';
+
+test('hides an anchor whose text contains repeated whitespace', async ({ page, service }) => {
+  await join(page, service);
+  const target = page.locator('#point-target');
+  await target.evaluate(node => {
+    node.textContent = 'Text with   repeated spaces';
+    node.removeAttribute('aria-label');
+    node.style.display = 'block';
+    const wrapper = document.createElement('div');
+    node.replaceWith(wrapper);
+    wrapper.append(node);
+  });
+  await markPoint(page, target);
+  await post(page, 'Whitespace');
+  const { data: [thread] } = await service.request('/threads', { token: admin });
+  expect(thread.anchor.context.name).toBe('Text with repeated spaces');
+  const pin = mark(page, thread.id);
+  await expect(pin).toBeVisible();
+  await expect(pin).toHaveCSS('border-top-style', 'solid');
+  await target.evaluate(node => { node.parentElement.style.display = 'none'; });
+  await expect(pin).toBeHidden();
+  await target.evaluate(node => { node.parentElement.style.display = ''; });
+  await expect(pin).toBeVisible();
+  await expect(pin).toHaveCSS('border-top-style', 'solid');
+});
+
+test('distinguishes textbox replacements by their placeholder names', async ({ page, service }) => {
+  await join(page, service);
+  await page.locator('#point-target').evaluate(node => {
+    node.insertAdjacentHTML('beforeend', '<input id="contact" placeholder="Email">');
+  });
+  const input = page.locator('#contact');
+  await markPoint(page, input, 0.5, 0.5);
+  await post(page, 'Email field');
+  const { data: [thread] } = await service.request('/threads', { token: admin });
+  expect(thread.anchor.context).toMatchObject({ name: 'Email', role: 'textbox' });
+  const pin = mark(page, thread.id);
+  await input.evaluate(node => {
+    const replacement = node.cloneNode();
+    replacement.placeholder = 'Phone';
+    node.replaceWith(replacement);
+  });
+  await expect(pin).toHaveCSS('border-top-style', 'dashed');
+  await input.evaluate(node => { node.placeholder = 'Email'; });
+  await expect(pin).toHaveCSS('border-top-style', 'solid');
+});
+
+test('includes image alternatives in control and label names', async ({ page, service }) => {
+  await join(page, service);
+  await page.locator('#point-target').evaluate(node => {
+    node.insertAdjacentHTML('beforeend', `
+      <button id="image-action"><img alt="Archive"> items</button>
+      <span id="image-label"><img alt="Contact"> address</span>
+      <input id="labelled-input" aria-labelledby="image-label" aria-label="Other" placeholder="Email">
+    `);
+    node.querySelector('#image-action').style.padding = '20px';
+  });
+  await markPoint(page, page.locator('#image-action'), 0.5, 0.2);
+  await post(page, 'Button name');
+  await markPoint(page, page.locator('#labelled-input'), 0.5, 0.5);
+  await post(page, 'Input name');
+  const { data: threads } = await service.request('/threads', { token: admin });
+  expect(threads.map(thread => thread.anchor.context.name)).toEqual(['Archive items', 'Contact address']);
+});
