@@ -89,6 +89,11 @@ async function run() {
     method: command.method, headers, body: body && JSON.stringify(body), redirect: 'error',
   });
   const raw = await response.text();
+  if (values.json) {
+    if (raw) console.log(raw);
+    if (!response.ok) process.exitCode = 1;
+    return;
+  }
   let data;
   try {
     data = JSON.parse(raw);
@@ -96,7 +101,7 @@ async function run() {
     throw new Error(`HTTP ${response.status}: The service did not return JSON.`);
   }
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${data.message ?? response.statusText}`);
-  const result = values.json ? raw : (command.format ?? output[name])(data, args);
+  const result = (command.format ?? output[name])(data, args);
   if (result) console.log(result);
 }
 

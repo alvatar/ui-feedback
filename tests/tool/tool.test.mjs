@@ -126,3 +126,13 @@ test('loads a named env file and reports invalid commands and API failures', asy
   await assert.rejects(cli(service, 'unknown'), /Unknown command/);
   await assert.rejects(cli(service, 'reply', '1'), /Usage:.*reply/);
 });
+
+test('prints the raw error JSON and returns a failing exit status', async t => {
+  const service = await fixture(t);
+  const api = await service.request('/threads/9999', { token: admin });
+  await assert.rejects(cli(service, 'show', '9999', '--json'), error => {
+    assert.equal(error.code, 1);
+    assert.deepEqual(JSON.parse(error.stdout), api.data);
+    return true;
+  });
+});
