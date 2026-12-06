@@ -41,10 +41,11 @@ test('shows plain-text replies, changes status, and enforces both deletion right
     await expect(own.getByRole('button', { name: 'Delete comment' })).toBeVisible();
     await expect(foreign.getByRole('button', { name: 'Delete comment' })).toHaveCount(0);
 
-    await otherThread.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(otherThread.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
+    await otherThread.getByRole('button', { name: 'Close thread', exact: true }).click();
+    const reopen = otherThread.getByRole('button', { name: 'Reopen thread', exact: true });
+    await expect(reopen).toBeVisible();
     await expect(mark(second, id)).toHaveCSS('opacity', '0.5');
-    await otherThread.getByRole('button', { name: 'Reopen', exact: true }).click();
+    await reopen.click();
     await expect(mark(second, id)).toHaveCSS('opacity', '1');
 
     await page.reload();

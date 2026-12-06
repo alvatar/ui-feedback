@@ -19,7 +19,7 @@ test('a delayed close leaves a saved reply visible when background reads fail', 
     await release.promise;
     await route.fulfill({ response });
   });
-  await thread.getByRole('button', { name: 'Close', exact: true }).click();
+  await thread.getByRole('button', { name: 'Close thread', exact: true }).click();
   try {
     expect(await held.promise).toBe(200);
     await thread.getByRole('textbox').fill('Saved during close');
@@ -90,7 +90,7 @@ test('orders status writes across successive views of the same thread', async ({
     await release.promise;
     await route.fulfill({ response });
   });
-  await thread.getByRole('button', { name: 'Close', exact: true }).click();
+  await thread.getByRole('button', { name: 'Close thread', exact: true }).click();
   try {
     expect(await held.promise).toBe(200);
     await thread.getByRole('button', { name: 'Close thread view' }).click();
@@ -100,6 +100,6 @@ test('orders status writes across successive views of the same thread', async ({
     await expect(reopen).toBeDisabled();
     expect(await page.evaluate(() => window.statusWrites)).toEqual(['close']);
   } finally { release.resolve(); }
-  await expect(thread.getByRole('button', { name: 'Close', exact: true })).toBeEnabled();
+  await expect(thread.getByRole('button', { name: 'Close thread', exact: true })).toBeEnabled();
   expect(await page.evaluate(() => window.statusWrites)).toEqual(['close', 'reopen']);
 });

@@ -8,11 +8,12 @@ async function closeWithX(panel, hasTouch) {
   const close = panel.getByRole('button').filter({ hasText: /^×$/ });
   await expect(close).toBeVisible();
   await expect(panel.getByRole('button').filter({ hasText: /^(Close|Cancel)$/ })).toHaveCount(0);
-  const box = await close.boundingBox();
-  const bounds = await panel.boundingBox();
-  expect(box.x + box.width).toBeGreaterThan(bounds.x + bounds.width - 20);
-  expect(box.y).toBeLessThan(bounds.y + 20);
+  await expect.poll(async () => {
+    const [box, bounds] = await Promise.all([close.boundingBox(), panel.boundingBox()]);
+    return Math.max(Math.abs(bounds.x + bounds.width - box.x - box.width), Math.abs(box.y - bounds.y));
+  }).toBeLessThan(20);
   if (hasTouch) {
+    const box = await close.boundingBox();
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
   }
@@ -23,7 +24,8 @@ async function closeWithX(panel, hasTouch) {
 test('panels close and consume presses outside the menu, list and thread', async ({ page, service, hasTouch }) => {
   const { data: thread } = await service.request('/threads', { method: 'POST', token: admin, body: {
     page: '/example/', url: service.url + '/example/', text: 'Panel test thread',
-    anchor: pointAnchor('#point-target', { id: 'point-target', name: 'Point target' }),
+    anchor: { ...pointAnchor('#point-target', { id: 'point-target', name: 'Point target' }),
+      point: { x: 0.75, y: 0.5 } },
   } });
   await join(page, service);
   const button = floating(page);
@@ -33,6 +35,8 @@ test('panels close and consume presses outside the menu, list and thread', async
   const pageButton = page.getByRole('button', { name: 'Page action' });
   const actionCount = page.locator('#action-count');
   const action = await pageButton.boundingBox();
+  const x = action.x + action.width / 2;
+  const y = action.y + action.height / 2;
   const documentPresses = () => page.locator('#event-count').evaluate(node => {
     const counts = JSON.parse(node.dataset.counts ?? '{}').document ?? {};
     return ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click']
@@ -45,10 +49,23 @@ test('panels close and consume presses outside the menu, list and thread', async
   };
 
   for (const [panel, open] of [[menu, openMenu], [list, openList], [box, () => press(mark(page, thread.id), hasTouch)]]) {
+    if (panel === box && hasTouch && page.viewportSize().width < 600) {
+      const { x, y, width, height } = await button.boundingBox();
+      // Keep the floating button above the thread's bottom sheet.
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      await page.mouse.move(24 + width / 2, (y + height) / 2);
+      await page.mouse.up();
+      await expect.poll(async () => (await button.boundingBox()).x).toBeCloseTo(24, 0);
+    }
     await open();
     await expect(panel).toBeVisible();
+    await expect.poll(async () => {
+      const bounds = await panel.boundingBox();
+      return x < bounds.x || x > bounds.x + bounds.width || y < bounds.y || y > bounds.y + bounds.height;
+    }).toBe(true);
     const before = await documentPresses();
-    await pressAt(page, hasTouch, action.x + action.width / 2, action.y + action.height / 2);
+    await pressAt(page, hasTouch, x, y);
     await expect(panel).toBeHidden();
     await expect(actionCount).toHaveText('0');
     expect(await documentPresses()).toEqual(before);
