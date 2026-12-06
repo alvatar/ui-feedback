@@ -74,3 +74,37 @@ test('anchors a rectangle spanning two shadow children to their common element',
     rect: { x: 0.15, w: 0.7 },
   });
 });
+
+for (const path of ['leaf', 'shadow host']) {
+  test(`restricts an anonymous ${path} path to its shadow root children`, async ({ page, service }) => {
+    await join(page, service);
+    await page.locator('#point-target').evaluate((node, path) => {
+      const host = document.createElement('div');
+      host.id = 'anonymous-paths';
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<div><div></div><div></div></div><div></div>';
+      const decoy = root.firstElementChild.lastElementChild;
+      const target = root.lastElementChild;
+      for (const wrapper of [decoy, target]) {
+        const container = path === 'shadow host' ? wrapper.attachShadow({ mode: 'open' }) : wrapper;
+        const button = document.createElement('button');
+        button.textContent = 'Same action';
+        button.style.height = '50px';
+        container.append(button);
+      }
+      node.append(host);
+    }, path);
+    const target = page.getByRole('button', { name: 'Same action' }).last();
+    await markPoint(page, target, 0.5, 0.5);
+    await post(page, 'Second action');
+    const { data: [thread] } = await service.request('/threads', { token: admin });
+    const matches = await page.locator('#anonymous-paths').evaluate((host, { selector, shadowHosts }) =>
+      host.shadowRoot.querySelectorAll(shadowHosts[1] ?? selector).length, thread.anchor);
+    expect.soft(matches).toBe(1);
+
+    const pin = mark(page, thread.id);
+    await expect(pin).toBeVisible();
+    const [button, marker] = await Promise.all([target.boundingBox(), pin.boundingBox()]);
+    expect(Math.abs(button.y + button.height / 2 - marker.y - marker.height / 2)).toBeLessThan(1);
+  });
+}
