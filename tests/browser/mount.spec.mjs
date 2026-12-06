@@ -2,6 +2,23 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { expect, floating, join, mark, markPoint, post, test, threadId } from './support.mjs';
 
+test('mount leaves built-in methods intact', async ({ page, service }) => {
+  await page.addInitScript(() => {
+    const builtIns = [Element, Animation, CSSStyleSheet, Document, ShadowRoot, History];
+    const methods = builtIns.flatMap(({ name, prototype }) =>
+      Object.entries(Object.getOwnPropertyDescriptors(prototype))
+        .filter(([, descriptor]) => typeof descriptor.value === 'function')
+        .map(([method, { value }]) => [`${name}.prototype.${method}`, prototype, method, value]));
+    for (const method of ['pushState', 'replaceState']) {
+      methods.push([`history.${method}`, history, method, history[method]]);
+    }
+    window.changedMethods = () => methods.filter(([, object, method, value]) => object[method] !== value)
+      .map(([name]) => name);
+  });
+  await join(page, service);
+  expect(await page.evaluate(() => window.changedMethods())).toEqual([]);
+});
+
 test('uses a cross-origin service and restores the page on unmount', async ({ page, service }) => {
   const script = `
     import { mount } from '/lib/ui-feedback.mjs';
