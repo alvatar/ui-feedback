@@ -1,0 +1,158 @@
+# ui-feedback
+
+Pin comments to points and areas of a web page. A floating button turns on a comment mode, in which a click marks a point and a drag marks a rectangle. Each mark holds a thread of comments. A small Node service stores the threads, and a command-line tool manages everything through the service's API.
+
+The repository has three parts:
+
+- **The library** (`lib/`): one ES module for the browser. No framework, no runtime dependency, no build step.
+- **The service** (`server/`): one Node program with its database in one SQLite file (`node:sqlite`). No runtime dependency.
+- **The tool** (`bin/ui-feedback`): a Node command-line tool over the service's API.
+
+Each part works on its own. `example/` holds a page with long scrolling content and nested scroll areas, served with the service for manual use and for the browser tests.
+
+## The library
+
+### Mounting
+
+```js
+import { mount } from "./ui-feedback/lib/ui-feedback.mjs";
+const feedback = mount({ endpoint: "/feedback" });
+// feedback.unmount() removes everything it added.
+```
+
+- `endpoint` is the base URL of the service, on the same origin or on another one.
+- The page key of a thread is `location.pathname + location.search`. The library watches `pushState`, `replaceState` and `popstate`, and shows the threads of the current address.
+- Everything the library draws is inside one shadow root, on a host element appended to `document.body`, so the page's styles do not reach it and its styles do not reach the page. It adds no global names and changes no element of the page.
+- The library loads nothing from another origin and uses no inline script or `eval`, so it runs under `Content-Security-Policy: default-src 'self'`. It sets its styles through a constructed style sheet (`adoptedStyleSheets`) in its shadow root.
+
+### Access
+
+- A user joins with an invite link: `<page>#ui-feedback-join=<token>`. On load, the library reads the token from the hash, removes it from the address with `replaceState`, and calls `POST /join` with it. The service answers with a device session and the user's name. The library keeps the session in `localStorage` under `ui-feedback:session`.
+- Without a session, the button shows only "Not invited"; it draws no marks and sends nothing.
+- When the service refuses the session (401), the library drops it and shows "Not invited".
+
+### The button
+
+- A round floating button, by default 24 px from the bottom right corner of the viewport.
+- It can be dragged anywhere in the viewport. A drag of under 4 px is a click. The position is kept in `localStorage` (`ui-feedback:button`) and clamped back into the viewport on resize.
+- A click opens a small menu:
+  - **Show comments** / **Hide comments**: draws or hides the marks of the page (kept in `localStorage`).
+  - **Add comment**: enters comment mode.
+  - **Threads**: a panel that lists the threads of this page (open first, then closed) and, under a switch, of every page. Choosing a thread of this page scrolls its anchor into view and opens it. A thread of another page shows its address.
+- The button shows the count of open threads on the page.
+
+### Comment mode
+
+- A layer covers the whole viewport above the page. While it is on, no pointer, wheel, touch or keyboard event reaches the page: clicks, hovers, drags, scrolling and keys do nothing to the page. The layer shows a crosshair cursor and a short line: "Click a point or drag an area. Esc to cancel."
+- A press and release within 4 px marks a point at the release. A drag marks the rectangle between the press and the release, drawn while it is dragged.
+- The library finds the anchor of the mark in the page under the layer, with `document.elementsFromPoint` and the layer excluded:
+  - for a point, the deepest element under it;
+  - for a rectangle, the deepest element whose box contains the whole rectangle (the nearest common ancestor of the elements at its corners that contains it, or `document.body`).
+- Then a box opens beside the mark, with a text field and **Post** and **Cancel**. Post creates the thread with its first comment and leaves comment mode. Esc or Cancel leaves comment mode with nothing created.
+- After leaving comment mode, the page works as before.
+
+### Anchors
+
+A thread's anchor holds what the library needs to draw its mark again, and what an agent needs to find what the user pointed at:
+
+- `selector`: a CSS selector that matches only the anchor element. It is built from the element up: an `id` stops the walk; otherwise each step uses `data-testid`, `data-ui-feedback` or another stable `data-*` attribute when one is unique among its siblings, else the tag and `:nth-of-type()`.
+- `point` `{x, y}` or `rect` `{x, y, w, h}`: the position inside the anchor element's border box, as fractions of its width and height.
+- `fallback`: the same position in document coordinates (`x + scrollX`, `y + scrollY`), and the viewport size.
+- `context`: the anchor element's tag, `id`, role, accessible name or trimmed text (at most 200 characters), and its `outerHTML` with children cut at 1,000 characters.
+- `viewport` `{width, height, devicePixelRatio}` and `userAgent` at the time of the mark.
+
+### Drawing the marks
+
+- A point is a numbered pin; a rectangle is an outlined box with the same number. Closed threads draw faded, or not at all when "Show closed" is off in the threads panel.
+- Each mark is placed from its anchor element's current box (`getBoundingClientRect`) and its fractions, so it moves with the element: on window scroll, on scroll of any scrolling ancestor (scroll listeners with `capture: true`), on resize, on layout changes (`ResizeObserver` on the anchors) and on DOM changes (`MutationObserver` on `document.body`). Updates are batched in one `requestAnimationFrame`.
+- If the selector finds no element, the mark uses its fallback position and draws as detached (dashed). If the element is present but not rendered (no box, `display: none`, or a hidden ancestor), the mark is not drawn; the thread stays in the threads panel.
+- A mark scrolled out of its clipping ancestor's visible area is clipped with it: it does not draw over content outside that area.
+- Clicking a mark opens its thread.
+
+### The thread
+
+- A box beside the mark: each comment with its author, its time and its text (plain text, never parsed as HTML), and a field to reply.
+- Actions: **Reply**, **Close** / **Reopen**, **Delete comment** (on each comment), **Delete thread**. Deletes ask for confirmation.
+- A user may delete only their own comments, and a thread only when every comment in it is theirs. Close and reopen are open to every user.
+- The library fetches the page's threads when the page key changes, when it opens, and every 30 seconds while marks are shown.
+
+## The service
+
+`node server/server.mjs` with its settings from environment variables:
+
+- `UI_FEEDBACK_DB`: the SQLite file. Required.
+- `UI_FEEDBACK_ADMIN_TOKEN`: the agent and admin token. Required, at least 32 characters.
+- `UI_FEEDBACK_LISTEN`: `host:port`, default `127.0.0.1:8320`.
+- `UI_FEEDBACK_ORIGINS`: the origins allowed to call it from a browser, comma-separated. Empty: same origin only (no CORS headers).
+- `UI_FEEDBACK_JOIN_URL`: the page that invite links open, for example `https://demo.example.com/`.
+
+A missing or invalid required setting stops the service with an error that names it. The service creates its tables on start.
+
+### Data
+
+- **person**: name (unique), the hash of the current invite token, created.
+- **device**: id, person, the hash of its session token, created, last used, user agent, revoked.
+- **thread**: id, page, anchor (JSON), status (`open` or `closed`), created, created by, closed at, closed by.
+- **comment**: id, thread, author, text, created, edited never.
+
+Tokens are 32 random bytes, base64url. The service stores only their SHA-256.
+
+### Authentication
+
+- A browser sends `Authorization: Bearer <session>`. The agent sends `Authorization: Bearer <admin token>` and acts as the author `agent`, or as `X-UI-Feedback-As: <name>` for a reply in a person's name.
+- Admin routes take only the admin token.
+- Wrong or missing credentials: 401. A valid session on an admin route: 403.
+
+### API
+
+All bodies are JSON. Errors are `{"error": "<code>", "message": "<sentence>"}`.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `POST /join` `{token}` | anyone | Exchanges an invite token for a new device session: `{session, name}`. 401 for an unknown token. |
+| `GET /me` | session | `{name}`. |
+| `GET /threads?page=<key>&status=open\|closed\|all` | session, admin | Threads with their comments. Without `page`: every page. Default status `all`. |
+| `GET /threads/<id>` | session, admin | One thread with its comments. |
+| `POST /threads` `{page, anchor, text}` | session, admin | Creates a thread with its first comment. |
+| `POST /threads/<id>/comments` `{text}` | session, admin | Adds a reply. |
+| `POST /threads/<id>/close`, `/reopen` | session, admin | Changes the status. |
+| `DELETE /threads/<id>/comments/<cid>` | author, admin | Deletes a comment. Deleting the last comment deletes the thread. |
+| `DELETE /threads/<id>` | admin, or a session whose person wrote every comment | Deletes the thread. |
+| `POST /admin/invites` `{name}` | admin | Creates the person, or issues a new invite token for an existing one (the old token stops working; existing devices keep working). Returns `{name, token, link}`, the link built from `UI_FEEDBACK_JOIN_URL`. |
+| `GET /admin/people` | admin | Each person with their devices: id, created, last used, user agent, revoked. |
+| `DELETE /admin/people/<name>` | admin | Revokes the invite and every device of the person. Their comments stay. |
+| `DELETE /admin/devices/<id>` | admin | Revokes one device. |
+| `GET /health` | anyone | 200 `{ok: true}` when the database answers. |
+
+### Limits
+
+- Each device session: 30 writes and 120 reads per minute. `POST /join`: 10 per minute per client IP (the `X-Forwarded-For` first address when `UI_FEEDBACK_TRUST_PROXY=1`, else the socket address). Over a limit: 429 with `Retry-After`. The admin token has no limit. Counters live in memory.
+- A comment text is 1 to 5,000 characters after trimming. A request body is at most 64 KB (413 above). An anchor is at most 16 KB of JSON.
+
+## The tool
+
+`bin/ui-feedback <command>`, reading `UI_FEEDBACK_URL` and `UI_FEEDBACK_ADMIN_TOKEN` from the environment or from a file named by `--env <file>`. Every command is one or more API calls. `--json` prints the raw response.
+
+- `list [--page <key>] [--status open|closed|all]`: one line per thread: id, status, page, anchor summary, comment count, last comment's author and time.
+- `show <id>`: the thread in full: page and full URL, the anchor (selector, point or rectangle, context, viewport, user agent), and every comment with author, time and text.
+- `reply <id> <text> [--as <name>]`, `close <id>`, `reopen <id>`, `delete <id>`, `delete-comment <id> <cid>`.
+- `invite <name>` (prints the link), `people`, `revoke <name>`, `revoke-device <id>`.
+
+## Tests
+
+- **Library, unit** (`node --test`): the selector builder (unique, stable, survives sibling insertion when an id or data attribute exists), the fractions from a box and back, the anchor of a rectangle, the menu and session state.
+- **Library, browser** (Playwright, Chromium, phone and desktop viewports, against `example/` and a running service with a temporary database):
+  - the button starts at the bottom right, drags, keeps its place after reload, and stays in the viewport on resize;
+  - in comment mode, clicks, double clicks, drags, wheel and keys do not reach the page (the example page counts every event it receives);
+  - a point and a rectangle are created, posted and drawn;
+  - after scrolling the window, scrolling a nested scroll area, resizing, and inserting content above the anchor, each mark is within 1 px of where its fractions put it on the anchor's current box;
+  - a removed anchor draws detached; a hidden one is not drawn; a mark scrolled out of its scroll area is clipped;
+  - replies, close, reopen, both deletes and their rights;
+  - show and hide, the threads panel, navigation by `pushState` changes the threads shown;
+  - the invite link joins and leaves the address clean; a revoked device sees "Not invited";
+  - the page's own styles (aggressive global CSS in the example) do not change the library's look, and the library's do not change the page;
+  - the library runs under `default-src 'self'` with no console error.
+- **Service** (`node --test`, a temporary database per test): every route, its rights and its errors, invite reissue, revoking, the rate limits with an injected clock, body and text limits, settings validation, restart keeps data.
+- **Tool** (`node --test`, against a running service): every command and its output.
+
+`npm test` runs all of them. The only development dependency is `@playwright/test`.
