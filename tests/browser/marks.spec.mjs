@@ -155,20 +155,28 @@ test('detaches removed anchors, hides hidden anchors, and clips scrolling marks'
   const scroller = page.locator('#inner-scroll');
   const scrollport = await scroller.boundingBox();
   const position = await outline.boundingBox();
-  await scroller.evaluate((node, move) => { node.scrollTop += move; }, position.y - scrollport.y + 20);
+  const outer = await page.locator('#outer-scroll').boundingBox();
+  const inside = Math.max(scrollport.y, outer.y, 0) + 10;
+  const scroll = () => scroller.evaluate(node => node.scrollTop);
+  const before = await scroll();
+  const delta = Math.round(position.y - scrollport.y + 20);
+  await page.mouse.move(scrollport.x + 12, inside);
+  await page.mouse.wheel(0, delta);
+  await withinOne(async () => Math.abs(await scroll() - before - delta));
   await expect(outline).toBeVisible();
   await withinOne(async () => Math.abs((await outline.boundingBox()).y - scrollport.y + 20));
   const clipped = await outline.boundingBox();
-  const outer = await page.locator('#outer-scroll').boundingBox();
   const x = clipped.x + clipped.width / 2;
-  const inside = Math.max(scrollport.y, outer.y, 0) + 10;
   expect(inside).toBeLessThan(clipped.y + clipped.height);
   await page.mouse.click(x, scrollport.y - 5);
   await expect(page.getByRole('dialog', { name: 'Thread' })).toHaveCount(0);
   await page.mouse.click(x, inside);
   await expect(page.getByRole('dialog', { name: 'Thread' })).toBeVisible();
   await page.getByRole('button', { name: 'Close thread view' }).click();
-  await scroller.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const partial = await scroll();
+  await page.mouse.move(scrollport.x + 12, inside);
+  await page.mouse.wheel(0, 350);
+  await expect.poll(scroll).toBeGreaterThan(partial + position.height);
   await expect(outline).toBeHidden();
   await choose(page, 'Threads');
   await page.getByRole('button', { name: /Inside a scroller/ }).click();
@@ -177,27 +185,43 @@ test('detaches removed anchors, hides hidden anchors, and clips scrolling marks'
 });
 
 test('stable ID and data selectors uniquely match escaped values across sibling insertion', async ({ page, service }) => {
-  await page.goto(service.url + '/example/');
-  const matches = await page.evaluate(async () => {
-    const { selectorFor } = await import('/lib/anchors.mjs');
-    const region = document.querySelector('#point-target');
+  await join(page, service);
+  const region = page.locator('#point-target');
+  await region.evaluate(region => {
+    region.replaceChildren();
+    region.style.display = 'block';
     const values = ['1:"quoted"\\name', 'signed "data"\\value\nnext'];
-    const targets = values.map((value, i) => {
-      const node = document.createElement('span');
+    values.forEach((value, i) => {
+      const node = document.createElement('div');
       node.setAttribute(i === 0 ? 'id' : 'data-testid', value);
+      node.textContent = i === 0 ? 'Escaped ID' : 'Escaped data';
+      node.style.height = '50px';
       region.append(node);
-      return node;
-    });
-    return targets.map(node => {
-      const selector = selectorFor(node);
-      const unique = () => {
-        const hits = document.querySelectorAll(selector);
-        return hits.length === 1 && hits[0] === node;
-      };
-      const before = unique();
-      node.before(document.createElement('span'));
-      return [before, unique(), selectorFor(node) === selector];
     });
   });
-  expect(matches).toEqual([[true, true, true], [true, true, true]]);
+  for (const label of ['Escaped ID', 'Escaped data']) {
+    await markPoint(page, region.getByText(label, { exact: true }));
+    await post(page, label);
+  }
+  const { data: threads } = await service.request('/threads', { token: admin });
+  for (const thread of threads) {
+    const target = region.getByText(thread.comments[0].text, { exact: true });
+    const pin = mark(page, thread.id);
+    const matches = () => target.evaluate((node, selector) => {
+      const hits = document.querySelectorAll(selector);
+      return hits.length === 1 && hits[0] === node;
+    }, thread.anchor.selector);
+    expect(await matches()).toBe(true);
+    await assertPoint(pin, target);
+    const before = await target.boundingBox();
+    await target.evaluate(node => {
+      const sibling = document.createElement('div');
+      sibling.style.height = '16px';
+      node.before(sibling);
+    });
+    expect((await target.boundingBox()).y - before.y).toBeCloseTo(16, 0);
+    expect(await matches()).toBe(true);
+    await assertPoint(pin, target);
+    await expect(pin).toHaveCSS('border-top-style', 'solid');
+  }
 });
