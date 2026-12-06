@@ -64,3 +64,16 @@ test('includes image alternatives in control and label names', async ({ page, se
   const { data: threads } = await service.request('/threads', { token: admin });
   expect(threads.map(thread => thread.anchor.context.name)).toEqual(['Archive items', 'Contact address']);
 });
+
+test('keeps a mark attached when the name limit lands on a space', async ({ page, service }) => {
+  await join(page, service);
+  const target = page.locator('#point-target');
+  const name = 'x'.repeat(199);
+  await target.evaluate((node, name) => node.setAttribute('aria-label', name + ' continued'), name);
+  await markPoint(page, target);
+  await post(page, 'Truncated name');
+  const { data: [thread] } = await service.request('/threads', { token: admin });
+  const pin = mark(page, thread.id);
+  await expect(pin).toHaveCSS('border-top-style', 'solid');
+  expect(thread.anchor.context.name).toBe(name);
+});
