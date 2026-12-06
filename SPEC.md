@@ -84,7 +84,7 @@ A thread's anchor holds what the library needs to draw its mark again, and what 
 - `UI_FEEDBACK_ADMIN_TOKEN`: the agent and admin token. Required, at least 32 characters.
 - `UI_FEEDBACK_LISTEN`: `host:port`, default `127.0.0.1:8320`.
 - `UI_FEEDBACK_ORIGINS`: the origins allowed to call it from a browser, comma-separated. Empty: same origin only (no CORS headers).
-- `UI_FEEDBACK_JOIN_URL`: the page that invite links open, for example `https://demo.example.com/`.
+- `UI_FEEDBACK_JOIN_URL`: the page that invite links open, for example `https://demo.example.com/`. Required: an absolute `http` or `https` URL with no hash.
 
 A missing or invalid required setting stops the service with an error that names it. The service creates its tables on start.
 
@@ -92,7 +92,7 @@ A missing or invalid required setting stops the service with an error that names
 
 - **person**: name (unique), the hash of the current invite token, created.
 - **device**: id, person, the hash of its session token, created, last used, user agent, revoked.
-- **thread**: id, page, anchor (JSON), status (`open` or `closed`), created, created by, closed at, closed by.
+- **thread**: id, page, url, anchor (JSON), status (`open` or `closed`), created, created by, closed at, closed by.
 - **comment**: id, thread, author, text, created, edited never.
 
 Tokens are 32 random bytes, base64url. The service stores only their SHA-256.
@@ -113,12 +113,12 @@ All bodies are JSON. Errors are `{"error": "<code>", "message": "<sentence>"}`.
 | `GET /me` | session | `{name}`. |
 | `GET /threads?page=<key>&status=open\|closed\|all` | session, admin | Threads with their comments. Without `page`: every page. Default status `all`. |
 | `GET /threads/<id>` | session, admin | One thread with its comments. |
-| `POST /threads` `{page, anchor, text}` | session, admin | Creates a thread with its first comment. |
+| `POST /threads` `{page, url, anchor, text}` | session, admin | Creates a thread with its first comment. `url` is the page's full address when the thread was made (`location.origin + location.pathname + location.search`), at most 2,048 characters; the service stores it as given. |
 | `POST /threads/<id>/comments` `{text}` | session, admin | Adds a reply. |
 | `POST /threads/<id>/close`, `/reopen` | session, admin | Changes the status. |
 | `DELETE /threads/<id>/comments/<cid>` | author, admin | Deletes a comment. Deleting the last comment deletes the thread. |
 | `DELETE /threads/<id>` | admin, or a session whose person wrote every comment | Deletes the thread. |
-| `POST /admin/invites` `{name}` | admin | Creates the person, or issues a new invite token for an existing one (the old token stops working; existing devices keep working). Returns `{name, token, link}`, the link built from `UI_FEEDBACK_JOIN_URL`. |
+| `POST /admin/invites` `{name}` | admin | Creates the person, or issues a new invite token for an existing one (the old token stops working; existing devices keep working). Returns `{name, token, link}`, the link `UI_FEEDBACK_JOIN_URL` with `#ui-feedback-join=<token>` appended. |
 | `GET /admin/people` | admin | Each person with their devices: id, created, last used, user agent, revoked. |
 | `DELETE /admin/people/<name>` | admin | Revokes the invite and every device of the person. Their comments stay. |
 | `DELETE /admin/devices/<id>` | admin | Revokes one device. |
@@ -134,7 +134,7 @@ All bodies are JSON. Errors are `{"error": "<code>", "message": "<sentence>"}`.
 `bin/ui-feedback <command>`, reading `UI_FEEDBACK_URL` and `UI_FEEDBACK_ADMIN_TOKEN` from the environment or from a file named by `--env <file>`. Every command is one or more API calls. `--json` prints the raw response.
 
 - `list [--page <key>] [--status open|closed|all]`: one line per thread: id, status, page, anchor summary, comment count, last comment's author and time.
-- `show <id>`: the thread in full: page and full URL, the anchor (selector, point or rectangle, context, viewport, user agent), and every comment with author, time and text.
+- `show <id>`: the thread in full: page and full URL (the thread's `url`), the anchor (selector, point or rectangle, context, viewport, user agent), and every comment with author, time and text.
 - `reply <id> <text> [--as <name>]`, `close <id>`, `reopen <id>`, `delete <id>`, `delete-comment <id> <cid>`.
 - `invite <name>` (prints the link), `people`, `revoke <name>`, `revoke-device <id>`.
 
