@@ -220,3 +220,16 @@ test('denied access and rate-limited requests do not update a device', async t =
   assert.equal((await request('/me', { token: session })).status, 429);
   assert.equal(await lastUsed(), '1970-01-01T00:00:01.000Z');
 });
+
+test('starts when its path runs through a symbolic link', async t => {
+  const { mkdtemp, rm, symlink } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join, resolve } = await import('node:path');
+  const folder = await mkdtemp(join(tmpdir(), 'ui-feedback-link-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  await symlink(resolve('server'), join(folder, 'current'));
+  const env = { PATH: process.env.PATH, UI_FEEDBACK_ADMIN_TOKEN: admin, UI_FEEDBACK_JOIN_URL: joinUrl };
+  const result = spawnSync(process.execPath, [join(folder, 'current', 'server.mjs')], { env, encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /UI_FEEDBACK_DB/);
+});
