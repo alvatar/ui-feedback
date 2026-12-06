@@ -51,6 +51,17 @@ const feedback = mount({ endpoint: "/feedback" });
 - Then a box opens beside the mark, with a text field and **Post** and **Cancel**. Post creates the thread with its first comment and leaves comment mode. Esc or Cancel leaves comment mode with nothing created.
 - After leaving comment mode, the page works as before.
 
+### Phones and tablets
+
+The library works the same with touch, mouse and pen, on iPhone and iPad (Safari), Android (Chrome) and desktop browsers.
+
+- Every gesture uses pointer events. The button, the selection layer and the marks set `touch-action: none`, so a drag on them never scrolls or zooms the page. Outside comment mode, the page scrolls and zooms as usual.
+- In comment mode, a tap marks a point and a drag marks a rectangle, as with a mouse. The movement threshold for a tap is 8 px for touch and 4 px for mouse or pen.
+- Every control is at least 44 by 44 px.
+- The button, the menu, the panels and the comment box stay inside the visible area, using `visualViewport` where the browser has it: when the on-screen keyboard opens, when the page is zoomed, and in the safe areas of a notched screen (`env(safe-area-inset-*)`). The text field of the comment box stays visible above the keyboard.
+- On a screen under 600 px wide, the thread and the comment box open as a sheet at the bottom of the screen instead of beside the mark.
+- Text fields use a font size of at least 16 px, so iOS Safari does not zoom into them.
+
 ### Anchors
 
 A thread's anchor holds what the library needs to draw its mark again, and what an agent needs to find what the user pointed at:
@@ -141,7 +152,7 @@ All bodies are JSON. Errors are `{"error": "<code>", "message": "<sentence>"}`.
 ## Tests
 
 - **Library, unit** (`node --test`): the selector builder (unique, stable, survives sibling insertion when an id or data attribute exists), the fractions from a box and back, the anchor of a rectangle, the menu and session state.
-- **Library, browser** (Playwright, Chromium, phone and desktop viewports, against `example/` and a running service with a temporary database):
+- **Library, browser** (Playwright, Chromium, in five projects: desktop with a mouse, and with touch emulation (`hasTouch`, `isMobile`) an iPhone, an Android phone, an iPad in portrait and an Android tablet in landscape; against `example/` and a running service with a temporary database):
   - the button starts at the bottom right, drags, keeps its place after reload, and stays in the viewport on resize;
   - in comment mode, clicks, double clicks, drags, wheel and keys do not reach the page (the example page counts every event it receives);
   - a point and a rectangle are created, posted and drawn;
@@ -151,7 +162,9 @@ All bodies are JSON. Errors are `{"error": "<code>", "message": "<sentence>"}`.
   - show and hide, the threads panel, navigation by `pushState` changes the threads shown;
   - the invite link joins and leaves the address clean; a revoked device sees "Not invited";
   - the page's own styles (aggressive global CSS in the example) do not change the library's look, and the library's do not change the page;
-  - the library runs under `default-src 'self'` with no console error.
+  - the library runs under `default-src 'self'` with no console error;
+  - with touch: tap and drag in comment mode mark a point and a rectangle without scrolling the page; the button drags with a finger; outside comment mode a swipe scrolls the page; every control is at least 44 by 44 px; on a phone the comment box opens as a bottom sheet;
+  - with the visual viewport reduced as by an on-screen keyboard, the comment box's text field stays inside it.
 - **Service** (`node --test`, a temporary database per test): every route, its rights and its errors, invite reissue, revoking, the rate limits with an injected clock, body and text limits, settings validation, restart keeps data.
 - **Tool** (`node --test`, against a running service): every command and its output.
 
