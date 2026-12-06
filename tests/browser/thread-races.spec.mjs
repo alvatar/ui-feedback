@@ -64,3 +64,42 @@ test('a delayed reply cannot bring back a deleted thread', async ({ page, servic
   await expect(page.getByRole('dialog', { name: 'Threads' }).getByText('No threads.')).toBeVisible();
   await expect(mark(page, id)).toHaveCount(0);
 });
+
+test('orders status writes across successive views of the same thread', async ({ page, service }) => {
+  await page.addInitScript(() => {
+    const fetch = window.fetch;
+    window.statusWrites = [];
+    window.fetch = (...args) => {
+      if (typeof args[0] === 'string' && /\/(close|reopen)$/.test(args[0])) {
+        window.statusWrites.push(args[0].split('/').at(-1));
+      }
+      return fetch(...args);
+    };
+  });
+  await join(page, service);
+  await markPoint(page, page.locator('#point-target'));
+  await post(page, 'Status order');
+  const id = await threadId(service, 'Status order');
+  await mark(page, id).click();
+  const thread = page.getByRole('dialog', { name: 'Thread' });
+  const held = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await page.route('**/feedback/threads/*/close', async route => {
+    const response = await route.fetch();
+    held.resolve(response.status());
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  await thread.getByRole('button', { name: 'Close', exact: true }).click();
+  try {
+    expect(await held.promise).toBe(200);
+    await thread.getByRole('button', { name: 'Close thread view' }).click();
+    await mark(page, id).click();
+    const reopen = thread.getByRole('button', { name: 'Reopen' });
+    await reopen.click();
+    await expect(reopen).toBeDisabled();
+    expect(await page.evaluate(() => window.statusWrites)).toEqual(['close']);
+  } finally { release.resolve(); }
+  await expect(thread.getByRole('button', { name: 'Close', exact: true })).toBeEnabled();
+  expect(await page.evaluate(() => window.statusWrites)).toEqual(['close', 'reopen']);
+});
