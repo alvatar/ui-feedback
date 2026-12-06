@@ -22,7 +22,7 @@ const feedback = mount({ endpoint: "/feedback" });
 
 - `endpoint` is the base URL of the service, on the same origin or on another one.
 - The page key of a thread is `location.pathname + location.search`. The library watches `pushState`, `replaceState` and `popstate`, and shows the threads of the current address.
-- Everything the library draws is inside one shadow root, on a host element appended to `document.body`, so the page's styles do not reach it and its styles do not reach the page. It adds no global names and changes no element of the page.
+- Everything the library draws is inside one shadow root, on a host element appended to `document.body` with `popover="manual"` and shown with `showPopover()`, so it sits in the top layer: above every stacking context of the page, and placed against the viewport even when the page transforms or filters `body`. When the page puts another element in the top layer, the library shows its host again so it stays on top. so the page's styles do not reach it and its styles do not reach the page. It adds no global names and changes no element of the page.
 - The library loads nothing from another origin and uses no inline script or `eval`, so it runs under `Content-Security-Policy: default-src 'self'`. It sets its styles through a constructed style sheet (`adoptedStyleSheets`) in its shadow root.
 
 ### Access
@@ -43,7 +43,9 @@ const feedback = mount({ endpoint: "/feedback" });
 
 ### Comment mode
 
-- A layer covers the whole viewport above the page. While it is on, no pointer, wheel, touch or keyboard event reaches the page: clicks, hovers, drags, scrolling and keys do nothing to the page. The layer shows a crosshair cursor and a short line: "Click a point or drag an area. Esc to cancel."
+- The host page should call `mount()` before its own scripts add listeners to `window`. The library adds its capture listeners to `window` at mount. A listener that the page added to `window` in the capture phase before mount can still see an input event, but only with the library's host element as its target; no listener on `document` or below sees it.
+- A modal `<dialog>` opened with `showModal()` makes the rest of the page inert, the library included. While one is open, the library does not work; it works again when the dialog closes.
+- A layer covers the whole viewport above the page. While it is on, no pointer, wheel, touch or keyboard event reaches the page's elements: clicks, hovers, drags, scrolling and keys do nothing to the page. The layer shows a crosshair cursor and a short line: "Click a point or drag an area. Esc to cancel."
 - A press and release within 4 px marks a point at the release. A drag marks the rectangle between the press and the release, drawn while it is dragged.
 - The library finds the anchor of the mark in the page under the layer, with `document.elementsFromPoint` and the layer excluded:
   - for a point, the deepest element under it;
@@ -76,7 +78,8 @@ A thread's anchor holds what the library needs to draw its mark again, and what 
 
 - A point is a numbered pin; a rectangle is an outlined box with the same number. Closed threads draw faded, or not at all when "Show closed" is off in the threads panel.
 - Each mark is placed from its anchor element's current box (`getBoundingClientRect`) and its fractions, so it moves with the element: on window scroll, on scroll of any scrolling ancestor (scroll listeners with `capture: true`), on resize, on layout changes (`ResizeObserver` on the anchors) and on DOM changes (`MutationObserver` on `document.body`). Updates are batched in one `requestAnimationFrame`.
-- If the selector finds no element, the mark uses its fallback position and draws as detached (dashed). If the element is present but not rendered (no box, `display: none`, or a hidden ancestor), the mark is not drawn; the thread stays in the threads panel.
+- The selector's match is accepted only when it agrees with the anchor's `context`: the same tag, and the same `id`, role, accessible name or text snippet where the context holds one. A match that disagrees is treated as no match. Each layout pass resolves the selector again, so a mark whose element comes back attaches to it again.
+- If the selector finds no accepted element, the mark uses its fallback position and draws as detached (dashed). If the element is present but not rendered (no box, `display: none`, or a hidden ancestor), the mark is not drawn; the thread stays in the threads panel.
 - A mark scrolled out of its clipping ancestor's visible area is clipped with it: it does not draw over content outside that area.
 - Clicking a mark opens its thread.
 
@@ -101,7 +104,7 @@ A missing or invalid required setting stops the service with an error that names
 
 ### Data
 
-- **person**: name (unique), the hash of the current invite token, created.
+- **person**: name (unique; 1 to 32 characters of `a`–`z`, `0`–`9`, `_` and `-`, starting with a letter or digit), the hash of the current invite token, created.
 - **device**: id, person, the hash of its session token, created, last used, user agent, revoked.
 - **thread**: id, page, url, anchor (JSON), status (`open` or `closed`), created, created by, closed at, closed by.
 - **comment**: id, thread, author, text, created, edited never.
@@ -110,7 +113,7 @@ Tokens are 32 random bytes, base64url. The service stores only their SHA-256.
 
 ### Authentication
 
-- A browser sends `Authorization: Bearer <session>`. The agent sends `Authorization: Bearer <admin token>` and acts as the author `agent`, or as `X-UI-Feedback-As: <name>` for a reply in a person's name.
+- A browser sends `Authorization: Bearer <session>`. The agent sends `Authorization: Bearer <admin token>` and acts as the author `agent`, or with `X-UI-Feedback-As: <name>` as that person, who must exist. A name outside the person name rule is refused with 400, in a header, a body or a path.
 - Admin routes take only the admin token.
 - Wrong or missing credentials: 401. A valid session on an admin route: 403.
 
