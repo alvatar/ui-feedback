@@ -49,7 +49,7 @@ const feedback = mount({ endpoint: "/feedback" });
 
 ### Look
 
-- The accent is neon pink `#ff2d95`. The floating button, the pins and the rectangles use it, so they stand out on any page.
+- The accent is neon pink `#ff2d95`. The floating button, the pins and the rectangles use it, so they stand out on any page. The button is filled with the accent while comments are shown, and hollow (white, with a 3 px accent ring and an accent number) while they are hidden.
 - A pin: a 28 px pink circle with its number in white, a 2 px white ring and a soft shadow. A rectangle: a 2 px pink border with a pink fill at 12% opacity and the same shadow, its number in a small pink tag at its top left corner. A detached mark draws with a dashed border. A closed thread's mark is grey at 50% opacity.
 - The menu and the panels look like ordinary compact menus: a white background, a 1 px light border, 8 px rounded corners and a soft shadow; the system font at 14 px; 8 to 12 px padding; menu rows 32 px high with a hover background. Checkboxes keep their native size beside their label. The X is a plain × glyph at the top right, with no border or box. Buttons are compact, with the accent for the main action (Post, Reply).
 - The delete confirmation follows the same look, with **Delete** in red.

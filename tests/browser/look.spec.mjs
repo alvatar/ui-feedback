@@ -1,4 +1,4 @@
-import { choose, expect, join, mark, markPoint, post, test, threadId } from './support.mjs';
+import { choose, expect, floating, join, mark, markPoint, post, test, threadId } from './support.mjs';
 
 test('keeps the checkbox native-sized and makes its label tappable on touch', async ({ page, service, hasTouch }) => {
   await join(page, service);
@@ -36,4 +36,16 @@ test('draws a 28 px pin with the pink accent and keeps its touch area', async ({
     await page.touchscreen.tap(x + width + 6, y + height / 2);
     await expect(page.getByRole('dialog', { name: 'Thread' })).toBeVisible();
   }
+});
+
+test('fills the button while comments are shown and hollows it while they are hidden', async ({ page, service }) => {
+  await join(page, service);
+  const button = floating(page);
+  await expect(button).toHaveCSS('background-color', 'rgb(255, 45, 149)');
+  await choose(page, 'Hide comments');
+  await expect(button).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(button).toHaveCSS('border-top-color', 'rgb(255, 45, 149)');
+  await expect(button).toHaveCSS('color', 'rgb(255, 45, 149)');
+  await choose(page, 'Show comments');
+  await expect(button).toHaveCSS('background-color', 'rgb(255, 45, 149)');
 });
