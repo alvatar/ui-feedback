@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -34,37 +35,60 @@ async function seed(service, { key = page, url = fullUrl, mark = anchor } = {}) 
   return response.data;
 }
 
+const firstTime = '2026-03-04T05:06:07.000Z';
+const replyTime = '2026-03-04T05:07:08.000Z';
+
+async function seedReply(service, thread) {
+  const { status, data } = await service.request(`/threads/${thread.id}/comments`, {
+    method: 'POST', token: admin, body: { text: 'Follow-up from the agent' },
+  });
+  assert.equal(status, 201);
+  return data;
+}
+
 test('list summarises each thread and accepts page and status filters', async t => {
-  const service = await fixture(t, { now: () => Date.parse('2026-03-04T05:06:07Z') });
+  let now = Date.parse(firstTime);
+  const service = await fixture(t, { now: () => now });
   const first = await seed(service);
   const second = await seed(service, { key: '/another', url: 'https://reader.example/another',
     mark: { ...pointAnchor('#intro'), point: { x: 0.2, y: 0.6 } } });
+  now = Date.parse(replyTime);
+  await seedReply(service, first);
   await service.request(`/threads/${second.id}/close`, { method: 'POST', token: admin });
-  const lines = (await cli(service, 'list')).stdout.trim().split('\n');
-  assert.equal(lines.length, 2);
-  assert.match(lines[0], new RegExp(`^${first.id}\\s+open\\s+/page\\?tab=details\\s`));
-  assert.match(lines[0], /#headline.*rect.*0\.1.*0\.2.*0\.5.*0\.4/i);
-  assert.match(lines[0], /\b1\b.*pat-reviewer.*2026-03-04T05:06:07\.000Z/);
-  assert.match(lines[1], new RegExp(`^${second.id}\\s+closed\\s+/another\\s`));
-  assert.match(lines[1], /#intro.*point.*0\.2.*0\.6/i);
-  assert.equal((await cli(service, 'list', '--page', page)).stdout.trim(), lines[0]);
-  assert.equal((await cli(service, 'list', '--status', 'closed')).stdout.trim(), lines[1]);
-  assert.equal((await cli(service, 'list', '--status', 'open', '--page', '/another')).stdout.trim(), '');
+
+  const expected = [
+    [String(first.id), 'open', page, '#headline rect {"x":0.1,"y":0.2,"w":0.5,"h":0.4}', '2', 'agent', replyTime],
+    [String(second.id), 'closed', '/another', '#intro point {"x":0.2,"y":0.6}', '1', 'pat-reviewer', firstTime],
+  ];
+  const readRows = async (...flags) => (await cli(service, 'list', ...flags)).stdout.trimEnd()
+    .split('\n').filter(Boolean).map(row => row.split('\t'));
+  assert.deepEqual(await readRows(), expected);
+  assert.deepEqual(await readRows('--page', page), [expected[0]]);
+  assert.deepEqual(await readRows('--status', 'closed'), [expected[1]]);
+  assert.deepEqual(await readRows('--status', 'open', '--page', '/another'), []);
 
   const raw = await service.request('/threads', { token: admin });
-  assert.deepEqual(JSON.parse((await cli(service, '--json', 'list')).stdout), raw.data);
+  assert.equal((await cli(service, '--json', 'list')).stdout, raw.text + '\n');
 });
 
 test('show prints the stored URL, full anchor and complete comments', async t => {
-  const service = await fixture(t, { now: () => Date.parse('2026-03-04T05:06:07Z') });
+  let now = Date.parse(firstTime);
+  const service = await fixture(t, { now: () => now });
   const thread = await seed(service);
+  now = Date.parse(replyTime);
+  const reply = await seedReply(service, thread);
   const { stdout } = await cli(service, 'show', String(thread.id));
-  for (const fragment of [
-    page, fullUrl, '#headline', 'rect', '0.1', '0.2', '0.5', '0.4',
-    'h1', 'Welcome', '900', '600', 'devicePixelRatio', 'Example browser',
-    'pat-reviewer', '2026-03-04T05:06:07.000Z', 'Original feedback\nSecond line',
-  ]) assert.ok(stdout.includes(fragment), fragment);
-  assert.deepEqual(JSON.parse((await cli(service, 'show', String(thread.id), '--json')).stdout), thread);
+  const [title, pageLine, urlLine, created, body, first, second] = stdout.trimEnd().split('\n\n');
+  assert.equal(title, `Thread #${thread.id} (open)`);
+  assert.equal(pageLine, 'Page: ' + page);
+  assert.equal(urlLine, 'URL: ' + fullUrl);
+  assert.equal(created, 'Created: ' + firstTime + ' by pat-reviewer');
+  assert.ok(body.startsWith('Anchor: '));
+  assert.deepEqual(JSON.parse(body.slice('Anchor: '.length)), anchor);
+  assert.equal(first, `#${thread.comments[0].id} pat-reviewer ${firstTime}\nOriginal feedback\nSecond line`);
+  assert.equal(second, `#${reply.id} agent ${replyTime}\nFollow-up from the agent`);
+  const raw = await service.request(`/threads/${thread.id}`, { token: admin });
+  assert.equal((await cli(service, 'show', String(thread.id), '--json')).stdout, raw.text + '\n');
 });
 
 test('reply, close, reopen and both delete commands update the service', async t => {
@@ -79,37 +103,44 @@ test('reply, close, reopen and both delete commands update the service', async t
   assert.equal(reply.text, 'A reply from pat');
   assert.deepEqual((await get()).data.comments.map(comment => comment.author), ['pat-reviewer', 'agent', 'pat-reviewer']);
 
-  assert.match((await cli(service, 'close', id)).stdout, /closed/i);
+  assert.equal((await cli(service, 'close', id)).stdout, `Thread #${id} closed.\n`);
   assert.equal((await get()).data.status, 'closed');
-  assert.match((await cli(service, 'reopen', id)).stdout, /open/i);
+  assert.equal((await cli(service, 'reopen', id)).stdout, `Thread #${id} reopened.\n`);
   assert.equal((await get()).data.status, 'open');
 
+  const survivors = (await get()).data.comments.slice(0, 2).map(comment => comment.id);
   const deletion = await cli(service, 'delete-comment', id, String(reply.id));
-  assert.match(deletion.stdout, /deleted/i);
-  assert.equal((await get()).data.comments.length, 2);
-  assert.match((await cli(service, 'delete', id)).stdout, /deleted/i);
+  assert.equal(deletion.stdout, `Comment #${reply.id} deleted.\n`);
+  assert.deepEqual((await get()).data.comments.map(comment => comment.id), survivors);
+  assert.equal((await cli(service, 'delete', id)).stdout, `Thread #${id} deleted.\n`);
   assert.equal((await get()).status, 404);
 });
 
 test('invite, people and revoke commands report and manage access', async t => {
-  const service = await fixture(t, { now: () => Date.parse('2026-03-04T05:06:07Z') });
+  let now = Date.parse(firstTime);
+  const service = await fixture(t, { now: () => now });
   const { stdout } = await cli(service, 'invite', 'pat-reviewer');
   const link = stdout.trim();
   assert.match(link, /^https:\/\/example\.test\/review\?view=full#ui-feedback-join=[A-Za-z0-9_-]{43}$/);
   const token = new URL(link).hash.split('=')[1];
   const first = (await service.joinDevice(token, { 'User-Agent': 'Laptop' })).data.session;
+  now = Date.parse(replyTime);
   const second = (await service.joinDevice(token, { 'User-Agent': 'Phone' })).data.session;
-  const listing = (await cli(service, 'people')).stdout;
-  for (const fragment of ['pat-reviewer', 'Laptop', 'Phone', '2026-03-04T05:06:07.000Z']) {
-    assert.ok(listing.includes(fragment), fragment);
-  }
-  const people = JSON.parse((await cli(service, 'people', '--json')).stdout);
-  const id = people[0].devices.find(device => device.userAgent === 'Laptop').id;
-  assert.match((await cli(service, 'revoke-device', String(id))).stdout, /revoked/i);
+  const people = await service.request('/admin/people', { token: admin });
+  const [laptop, phone] = people.data[0].devices;
+  const lines = [
+    ['pat-reviewer', firstTime], [' ', String(laptop.id), firstTime, firstTime, 'Laptop', 'active'],
+    [' ', String(phone.id), replyTime, replyTime, 'Phone', 'active'],
+  ];
+  const readPeople = async () => (await cli(service, 'people')).stdout.trimEnd().split('\n').map(line => line.split('\t'));
+  assert.deepEqual(await readPeople(), lines);
+  assert.equal((await cli(service, 'people', '--json')).stdout, people.text + '\n');
+  assert.equal((await cli(service, 'revoke-device', String(laptop.id))).stdout, `Device #${laptop.id} revoked.\n`);
   assert.equal((await service.request('/me', { token: first })).status, 401);
   assert.equal((await service.request('/me', { token: second })).status, 200);
-  assert.match((await cli(service, 'people')).stdout, /revoked/i);
-  assert.match((await cli(service, 'revoke', 'pat-reviewer')).stdout, /revoked/i);
+  lines[1][5] = 'revoked';
+  assert.deepEqual(await readPeople(), lines);
+  assert.equal((await cli(service, 'revoke', 'pat-reviewer')).stdout, 'Access revoked for pat-reviewer.\n');
   assert.equal((await service.request('/me', { token: second })).status, 401);
   assert.equal((await service.joinDevice(token)).status, 401);
 });
@@ -125,7 +156,7 @@ test('loads a named env file and reports invalid commands and API failures', asy
   assert.deepEqual(JSON.parse(stdout), []);
   await assert.rejects(execute(tool.pathname, ['list'], { env }), /UI_FEEDBACK_URL/);
   await assert.rejects(cli(service, 'show', '9999'), /404.*Thread was not found/);
-  await assert.rejects(cli(service, 'unknown'), /unknown command/);
+  await assert.rejects(cli(service, 'unknown'), /Unknown command/);
   await assert.rejects(cli(service, 'reply', '1'), /Usage:.*reply/);
 });
 
@@ -134,7 +165,27 @@ test('prints the raw error JSON and returns a failing exit status', async t => {
   const api = await service.request('/threads/9999', { token: admin });
   await assert.rejects(cli(service, 'show', '9999', '--json'), error => {
     assert.equal(error.code, 1);
-    assert.deepEqual(JSON.parse(error.stdout), api.data);
+    assert.equal(error.stdout, api.text + '\n');
     return true;
   });
+});
+
+test('escapes terminal controls and keeps each list item on one line', async t => {
+  const service = await fixture(t, { now: () => Date.parse(firstTime) });
+  const thread = await seed(service);
+  const db = new DatabaseSync(service.settings.database);
+  try {
+    db.prepare('UPDATE comment SET author = ?, text = ? WHERE id = ?')
+      .run('former\nname\t\x1b', 'First line\r\nNext\x1b[2J\x07', thread.comments[0].id);
+  } finally { db.close(); }
+  const id = String(thread.id);
+  const { stdout: listing } = await cli(service, 'list');
+  assert.equal(listing.split('\n').length, 2);
+  assert.equal(listing.trimEnd().split('\t')[5], 'former\\nname\\t\\x1b');
+  const { stdout: show } = await cli(service, 'show', id);
+  assert.ok(show.includes('former\\nname\\t\\x1b'));
+  assert.ok(show.includes('First line\nNext\\x1b[2J\\x07'));
+  assert.doesNotMatch(show, /[\x07\x0d\x1b]/);
+  assert.equal((await cli(service, 'show', id, '--json')).stdout,
+    (await service.request('/threads/' + id, { token: admin })).text + '\n');
 });

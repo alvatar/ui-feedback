@@ -1,3 +1,15 @@
+const escaped = new Map([['\t', '\\t'], ['\n', '\\n'], ['\r', '\\r']]);
+
+function terminal(value, multiline = false) {
+  const text = String(value ?? '');
+  const lines = multiline ? text.replaceAll('\r\n', '\n') : text;
+  return lines.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, character => {
+    if (multiline && character === '\n') return character;
+    const hex = character.charCodeAt(0).toString(16);
+    return escaped.get(character) ?? (hex.length > 2 ? '\\u' + hex : '\\x' + hex.padStart(2, '0'));
+  });
+}
+
 function summary(anchor) {
   const shape = anchor.rect ? 'rect' : 'point';
   const geometry = anchor[shape];
@@ -5,7 +17,7 @@ function summary(anchor) {
 }
 
 function commentLine(comment) {
-  return `#${comment.id} ${comment.author} ${comment.created}\n${comment.text}`;
+  return `#${comment.id} ${terminal(comment.author)} ${terminal(comment.created)}\n${terminal(comment.text, true)}`;
 }
 
 /** Format the results of thread and access commands. */
@@ -14,16 +26,16 @@ export const output = {
     return threads.map(thread => {
       const last = thread.comments.at(-1);
       return [thread.id, thread.status, thread.page, summary(thread.anchor),
-        thread.comments.length, last?.author, last?.created].join('\t');
+        thread.comments.length, last?.author, last?.created].map(value => terminal(value)).join('\t');
     }).join('\n');
   },
   show(thread) {
     return [
       `Thread #${thread.id} (${thread.status})`,
-      `Page: ${thread.page}`,
-      `URL: ${thread.url}`,
-      `Created: ${thread.created} by ${thread.createdBy}`,
-      ...(thread.closedAt ? [`Closed: ${thread.closedAt} by ${thread.closedBy}`] : []),
+      `Page: ${terminal(thread.page)}`,
+      `URL: ${terminal(thread.url)}`,
+      `Created: ${terminal(thread.created)} by ${terminal(thread.createdBy)}`,
+      ...(thread.closedAt ? [`Closed: ${terminal(thread.closedAt)} by ${terminal(thread.closedBy)}`] : []),
       `Anchor: ${JSON.stringify(thread.anchor, null, 2)}`,
       ...thread.comments.map(commentLine),
     ].join('\n\n');
@@ -35,8 +47,8 @@ export const output = {
       const devices = person.devices.map(device => [
         ' ', device.id, device.created, device.lastUsed, device.userAgent,
         device.revoked ? 'revoked' : 'active',
-      ].join('\t'));
-      return [`${person.name}\t${person.created}`, ...devices].join('\n');
+      ].map(value => terminal(value)).join('\t'));
+      return [`${terminal(person.name)}\t${terminal(person.created)}`, ...devices].join('\n');
     }).join('\n');
   },
 };
