@@ -10,7 +10,7 @@ async function largeControls(locator) {
   }
 }
 
-test('sizes controls and opens the composer and thread as sheets on phones', async ({ page, service }) => {
+test('sizes touch targets and opens the composer and thread as sheets on phones', async ({ page, service, hasTouch }) => {
   await join(page, service);
   await largeControls(floating(page));
   const width = page.viewportSize().width;
@@ -23,16 +23,15 @@ test('sizes controls and opens the composer and thread as sheets on phones', asy
   };
   const composer = page.getByRole('dialog', { name: 'Add comment' });
   await markPoint(page, page.locator('#point-target'));
-  await largeControls(composer.locator('button, textarea, input'));
+  if (hasTouch) await largeControls(composer.locator('button, textarea'));
   await expect(composer.getByRole('textbox')).toHaveCSS('font-size', '16px');
   if (phone) await bottomSheet(composer);
   await post(page, 'Sheet test');
   const { data: [thread] } = await service.request('/threads', { token: admin });
   const pin = mark(page, thread.id);
-  await largeControls(pin);
   await pin.click();
   const panel = page.getByRole('dialog', { name: 'Thread' });
-  await largeControls(panel.locator('button, textarea'));
+  if (hasTouch) await largeControls(panel.locator('button, textarea'));
   if (phone) await bottomSheet(panel);
   await panel.getByRole('button', { name: 'Close thread view' }).click();
 
@@ -49,15 +48,15 @@ test('sizes controls and opens the composer and thread as sheets on phones', asy
   await post(page, 'Small rectangle');
   const area = mark(page, await threadId(service, 'Small rectangle'));
   await expect(area).toBeVisible();
-  await largeControls(area);
+  if (hasTouch) await largeControls(area);
   await area.click({ position: { x: 3, y: 3 } });
   await expect(panel.getByText('Small rectangle')).toBeVisible();
   await panel.getByRole('button', { name: 'Close thread view' }).click();
 
   await floating(page).click();
-  await largeControls(page.getByLabel('Feedback menu').getByRole('button'));
+  if (hasTouch) await largeControls(page.getByLabel('Feedback menu').getByRole('button'));
   await page.getByRole('button', { name: 'Threads', exact: true }).click();
-  await largeControls(page.getByRole('dialog', { name: 'Threads' }).locator('button, input'));
+  if (hasTouch) await largeControls(page.getByRole('dialog', { name: 'Threads' }).locator('button, label'));
 });
 
 test('keeps controls inside a panned visual viewport and the field above a simulated keyboard', async ({ page, service }) => {

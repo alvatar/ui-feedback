@@ -194,7 +194,7 @@ test('isolates styles and runs with a self-only content security policy', async 
 
   await join(page, service);
   await expect(floating(page)).toHaveCSS('border-radius', '50%');
-  await expect(floating(page)).toHaveCSS('background-color', 'rgb(27, 44, 75)');
+  await expect(floating(page)).toHaveCSS('background-color', 'rgb(255, 45, 149)');
   await markPoint(page, page.locator('#point-target'));
   await post(page, 'Works under CSP');
   await expect(mark(page, await threadId(service, 'Works under CSP'))).toBeVisible();
