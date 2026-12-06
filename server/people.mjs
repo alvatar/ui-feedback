@@ -87,7 +87,7 @@ export function peopleStore(db, settings, timestamp) {
       if (!actor.admin) return actor;
       const person = byName.get(name);
       if (!person) throw notFound('Person');
-      return person;
+      return { ...actor, ...person };
     },
     list() {
       return listPeople.all().map(({ id, name, created }) => ({

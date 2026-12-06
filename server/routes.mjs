@@ -63,8 +63,7 @@ export function createRouter({ people, threads, db, limit, trustProxy }) {
     ['GET', /^\/threads\/(\d+)$/, 'any', ({ params }) => threads.get(params[0])],
     ['POST', /^\/threads\/(\d+)\/comments$/, 'any', async ({ request, params, actor }) => {
       const body = await readBody(request);
-      return threads.reply(params[0], text(body.text),
-        people.impersonate(actor, request.headers['x-ui-feedback-as']));
+      return threads.reply(params[0], text(body.text), actor);
     }, 201],
     ['POST', /^\/threads\/(\d+)\/(close|reopen)$/, 'any', async ({ request, params, actor }) => {
       if (hasBody(request)) await readBody(request);
@@ -99,7 +98,8 @@ export function createRouter({ people, threads, db, limit, trustProxy }) {
       if (method !== request.method) continue;
       const match = pattern.exec(path);
       if (!match) continue;
-      const actor = access && people.authenticate(request.headers.authorization, access);
+      const actor = access && people.impersonate(
+        people.authenticate(request.headers.authorization, access), request.headers['x-ui-feedback-as']);
       if (actor && !actor.admin) {
         const write = writes.has(method);
         limit(`device:${actor.device}:${write ? 'write' : 'read'}`, write ? 30 : 120);

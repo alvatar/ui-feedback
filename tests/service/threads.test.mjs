@@ -85,6 +85,34 @@ test('creates, lists, filters, reads, replies, closes and reopens threads', asyn
   assert.equal(reopened.data.closedBy, null);
 });
 
+test('applies admin impersonation across routes without dropping admin rights', async t => {
+  const { request, person } = await fixture(t);
+  const kim = await person('kim');
+  await person('pat');
+  const asPat = { token: admin, headers: { 'X-UI-Feedback-As': 'pat' } };
+  const created = await request('/threads', { ...asPat, method: 'POST', body: mark });
+  assert.equal(created.status, 201);
+  assert.equal(created.data.createdBy, 'pat');
+  assert.equal(created.data.comments[0].author, 'pat');
+  assert.equal(created.data.comments[0].authorIsAgent, false);
+
+  const path = `/threads/${created.data.id}`;
+  const closed = await request(path + '/close', { ...asPat, method: 'POST' });
+  assert.equal(closed.data.closedBy, 'pat');
+  const reply = await request(path + '/comments', { token: kim, method: 'POST', body: { text: 'Kim reply' } });
+  assert.equal((await request(path + '/comments/' + reply.data.id, { ...asPat, method: 'DELETE' })).status, 200);
+  await request(path + '/comments', { token: kim, method: 'POST', body: { text: 'Another reply' } });
+  assert.equal((await request(path, { ...asPat, method: 'DELETE' })).status, 200);
+
+  for (const [route, token] of [['/threads', admin], ['/admin/people', admin], ['/me', kim]]) {
+    assert.equal((await request(route, { token, headers: { 'X-UI-Feedback-As': 'Invalid' } })).status, 400);
+  }
+  const unknown = { token: admin, headers: { 'X-UI-Feedback-As': 'unknown' } };
+  assert.equal((await request('/threads', unknown)).status, 404);
+  assert.equal((await request('/threads', { ...unknown, method: 'POST', body: mark })).status, 404);
+  assert.deepEqual((await request('/threads', { token: admin })).data, []);
+});
+
 test('enforces deletion ownership and removes empty threads', async t => {
   const { request, person } = await fixture(t);
   const pat = await person('pat');
