@@ -172,7 +172,8 @@ test('prints the raw error JSON and returns a failing exit status', async t => {
 
 test('escapes terminal controls and keeps each list item on one line', async t => {
   const service = await fixture(t, { now: () => Date.parse(firstTime) });
-  const thread = await seed(service);
+  const storedAnchor = { ...anchor, userAgent: 'Example\x9b31m' };
+  const thread = await seed(service, { mark: storedAnchor });
   const db = new DatabaseSync(service.settings.database);
   try {
     db.prepare('UPDATE comment SET author = ?, text = ? WHERE id = ?')
@@ -185,7 +186,9 @@ test('escapes terminal controls and keeps each list item on one line', async t =
   const { stdout: show } = await cli(service, 'show', id);
   assert.ok(show.includes('former\\nname\\t\\x1b'));
   assert.ok(show.includes('First line\nNext\\x1b[2J\\x07'));
-  assert.doesNotMatch(show, /[\x07\x0d\x1b]/);
+  assert.doesNotMatch(show, /[\x07\x0d\x1b\x9b]/);
+  const anchorText = show.split('\n\n').find(field => field.startsWith('Anchor: ')).slice(8);
+  assert.deepEqual(JSON.parse(anchorText), storedAnchor);
   assert.equal((await cli(service, 'show', id, '--json')).stdout,
     (await service.request('/threads/' + id, { token: admin })).text + '\n');
 });

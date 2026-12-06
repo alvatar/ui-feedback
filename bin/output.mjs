@@ -16,6 +16,11 @@ function summary(anchor) {
   return geometry ? `${anchor.selector} ${shape} ${JSON.stringify(geometry)}` : anchor.selector;
 }
 
+function anchorJSON(anchor) {
+  return JSON.stringify(anchor, null, 2).replace(/[\x7f-\x9f\u2028\u2029]/g, character =>
+    '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0'));
+}
+
 function commentLine(comment) {
   return `#${comment.id} ${terminal(comment.author)} ${terminal(comment.created)}\n${terminal(comment.text, true)}`;
 }
@@ -36,12 +41,12 @@ export const output = {
       `URL: ${terminal(thread.url)}`,
       `Created: ${terminal(thread.created)} by ${terminal(thread.createdBy)}`,
       ...(thread.closedAt ? [`Closed: ${terminal(thread.closedAt)} by ${terminal(thread.closedBy)}`] : []),
-      `Anchor: ${JSON.stringify(thread.anchor, null, 2)}`,
+      `Anchor: ${anchorJSON(thread.anchor)}`,
       ...thread.comments.map(commentLine),
     ].join('\n\n');
   },
   reply: commentLine,
-  invite: invite => invite.link,
+  invite: invite => terminal(invite.link),
   people(people) {
     return people.map(person => {
       const devices = person.devices.map(device => [
