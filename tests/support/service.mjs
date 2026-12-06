@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { once } from 'node:events';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createService } from '../../server/server.mjs';
 
 export const admin = 'tests-only-admin-token-0123456789';
@@ -8,9 +9,7 @@ export const joinUrl = 'https://example.test/review?view=full';
 
 /** Start a real HTTP service with its own SQLite database. */
 export async function fixture(t, options = {}) {
-  const parent = new URL('../../', import.meta.url);
-  const dir = await mkdtemp(new URL('.test-db-', parent).pathname);
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await mkdtemp(fileURLToPath(new URL('../../.test-db-', import.meta.url)));
   const settings = { database: join(dir, 'feedback.sqlite'), adminToken: admin, joinUrl,
     origins: [], trustProxy: false, ...options };
   const servers = new Set();
@@ -28,7 +27,13 @@ export async function fixture(t, options = {}) {
       servers.delete(server);
     }
   }
-  t.after(stop);
+  t.after(async () => {
+    try {
+      await stop();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   let url = await start();
 
   async function request(path, { method = 'GET', token, body, raw, headers = {} } = {}) {

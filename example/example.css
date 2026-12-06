@@ -1,0 +1,47 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #f9f4eb;
+  color: #242328;
+  font: 16px/1.5 Georgia, serif;
+}
+
+main { width: min(840px, calc(100% - 32px)); margin: auto; padding: 20px 0 64px; }
+h1, h2 { line-height: 1.15; margin: 0 0 12px; }
+p { margin: 0 0 12px; }
+section { margin-top: 24px; }
+.reading { min-height: 65vh; border-top: 1px solid #bcaf99; padding-top: 16px; }
+
+button {
+  background: #8d269c !important;
+  color: #fff267 !important;
+  border: 4px ridge #e4a0f1 !important;
+  border-radius: 0 !important;
+  font: italic 19px/1.2 Georgia, serif !important;
+}
+body > div {
+  position: relative !important;
+  z-index: 0 !important;
+  font: italic 36px Georgia, serif !important;
+}
+
+.target {
+  display: grid;
+  place-items: center;
+  height: 150px;
+  background: #e6d3ac;
+  border: 2px solid #96754a;
+  border-radius: 8px;
+}
+
+#outer-scroll, #inner-scroll {
+  overflow: auto;
+  border: 2px solid #96754a;
+  padding: 12px;
+}
+#outer-scroll { height: 372px; background: #fffcf4; }
+#outer-scroll > p:first-child { min-height: 110px; }
+#outer-scroll > p:last-child { min-height: 370px; }
+#inner-scroll { height: 242px; background: #fff; }
+#inner-scroll > p:first-child { min-height: 125px; }
+#inner-scroll > p:last-child { min-height: 340px; }

@@ -11,8 +11,8 @@ function assertOwner(actor, personId) {
   }
 }
 
-function publicComment({ id, threadId, author, text, created }) {
-  return { id, threadId, author, text, created };
+function publicComment({ id, threadId, author, text, created, personId }) {
+  return { id, threadId, author, text, created, authorIsAgent: personId === null };
 }
 
 /** Prepare thread and comment queries. */

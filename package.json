@@ -1,0 +1,15 @@
+{
+  "name": "ui-feedback",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:service && npm run test:tool && npm run test:unit && npm run test:browser",
+    "test:service": "node --test tests/service/*.test.mjs",
+    "test:tool": "node --test tests/tool/*.test.mjs",
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.0"
+  }
+}

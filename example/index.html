@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UI Feedback Example</title>
+  <link rel="stylesheet" href="/example/example.css">
+  <script type="module" src="/example/example.mjs"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Review this page</h1>
+      <p>Use the floating feedback button to leave a note on a point or an area.</p>
+      <button id="page-action" type="button">Page action</button>
+      <p>Page action clicks <output id="action-count">0</output> · Events received <output id="event-count">0</output></p>
+    </header>
+    <section aria-labelledby="point-title">
+      <h2 id="point-title">Point comments</h2>
+      <div id="point-target" class="target" aria-label="Point target">Point target</div>
+    </section>
+    <section class="reading">
+      <h2>Window scrolling</h2>
+      <p>The feedback marks move with their anchors as the page scrolls.</p>
+    </section>
+    <section aria-labelledby="area-title">
+      <h2 id="area-title">Area comments in nested scroll containers</h2>
+      <div id="outer-scroll" tabindex="0" aria-label="Outer scroll area">
+        <p>Scroll the outer container to reach the inner one.</p>
+        <div id="inner-scroll" tabindex="0" aria-label="Inner scroll area">
+          <p>Scroll the inner container to reach the area target.</p>
+          <div id="area-target" class="target" aria-label="Area target">Area target</div>
+          <p>Content below the target.</p>
+        </div>
+        <p>Content below the inner container.</p>
+      </div>
+    </section>
+    <section class="reading">
+      <h2>Below the scroll containers</h2>
+      <p>Scroll back or open a thread from the feedback menu to return to its anchor.</p>
+    </section>
+  </main>
+</body>
+</html>
