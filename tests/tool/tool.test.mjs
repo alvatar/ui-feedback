@@ -92,25 +92,29 @@ test('show prints the stored URL, full anchor and complete comments', async t =>
 });
 
 test('reply, close, reopen and both delete commands update the service', async t => {
-  const service = await fixture(t);
+  let now = Date.parse(firstTime);
+  const service = await fixture(t, { now: () => now });
   const thread = await seed(service);
   const id = String(thread.id);
   const get = () => service.request(`/threads/${id}`, { token: admin });
+  now = Date.parse(replyTime);
   const asAgent = await cli(service, 'reply', id, 'Agent reply');
-  assert.match(asAgent.stdout, /agent.*Agent reply/s);
-  const reply = JSON.parse((await cli(service, 'reply', id, 'A reply from pat', '--as', 'pat-reviewer', '--json')).stdout);
-  assert.equal(reply.author, 'pat-reviewer');
-  assert.equal(reply.text, 'A reply from pat');
-  assert.deepEqual((await get()).data.comments.map(comment => comment.author), ['pat-reviewer', 'agent', 'pat-reviewer']);
+  const asPat = await cli(service, 'reply', id, 'A reply from pat', '--as', 'pat-reviewer');
+  const rawReply = await cli(service, 'reply', id, 'JSON reply', '--as', 'pat-reviewer', '--json');
+  const [original, agentReply, patReply, jsonReply] = (await get()).data.comments;
+  assert.equal(asAgent.stdout, `#${agentReply.id} agent ${replyTime}\nAgent reply\n`);
+  assert.equal(asPat.stdout, `#${patReply.id} pat-reviewer ${replyTime}\nA reply from pat\n`);
+  assert.equal(rawReply.stdout, JSON.stringify(jsonReply) + '\n');
+  assert.deepEqual([agentReply.author, patReply.author, jsonReply.author], ['agent', 'pat-reviewer', 'pat-reviewer']);
 
   assert.equal((await cli(service, 'close', id)).stdout, `Thread #${id} closed.\n`);
   assert.equal((await get()).data.status, 'closed');
   assert.equal((await cli(service, 'reopen', id)).stdout, `Thread #${id} reopened.\n`);
   assert.equal((await get()).data.status, 'open');
 
-  const survivors = (await get()).data.comments.slice(0, 2).map(comment => comment.id);
-  const deletion = await cli(service, 'delete-comment', id, String(reply.id));
-  assert.equal(deletion.stdout, `Comment #${reply.id} deleted.\n`);
+  const survivors = [original, agentReply, jsonReply].map(comment => comment.id);
+  const deletion = await cli(service, 'delete-comment', id, String(patReply.id));
+  assert.equal(deletion.stdout, `Comment #${patReply.id} deleted.\n`);
   assert.deepEqual((await get()).data.comments.map(comment => comment.id), survivors);
   assert.equal((await cli(service, 'delete', id)).stdout, `Thread #${id} deleted.\n`);
   assert.equal((await get()).status, 404);
