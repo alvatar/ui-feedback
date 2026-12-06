@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+import { readFile } from 'node:fs/promises';
+import { parseArgs, parseEnv } from 'node:util';
+import { output } from './output.mjs';
+
+const encode = encodeURIComponent;
+const thread = id => `/threads/${encode(id)}`;
+
+const commands = {
+  list: {
+    args: [], flags: ['page', 'status'],
+    path(_, { page, status }) {
+      const parameters = new URLSearchParams();
+      if (page !== undefined) parameters.set('page', page);
+      if (status !== undefined) parameters.set('status', status);
+      return parameters.size ? `/threads?${parameters}` : '/threads';
+    },
+  },
+  show: { args: ['id'], path: ([id]) => thread(id) },
+  reply: {
+    args: ['id', 'text'], flags: ['as'], method: 'POST',
+    path: ([id]) => `${thread(id)}/comments`, body: ([, text]) => ({ text }),
+  },
+  close: {
+    args: ['id'], method: 'POST', path: ([id]) => `${thread(id)}/close`,
+    format: result => `Thread #${result.id} closed.`,
+  },
+  reopen: {
+    args: ['id'], method: 'POST', path: ([id]) => `${thread(id)}/reopen`,
+    format: result => `Thread #${result.id} reopened.`,
+  },
+  delete: {
+    args: ['id'], method: 'DELETE', path: ([id]) => thread(id),
+    format: (_, [id]) => `Thread #${id} deleted.`,
+  },
+  'delete-comment': {
+    args: ['id', 'cid'], method: 'DELETE',
+    path: ([id, cid]) => `${thread(id)}/comments/${encode(cid)}`,
+    format: (_, [, cid]) => `Comment #${cid} deleted.`,
+  },
+  invite: { args: ['name'], method: 'POST', path: () => '/admin/invites', body: ([name]) => ({ name }) },
+  people: { args: [], path: () => '/admin/people' },
+  revoke: {
+    args: ['name'], method: 'DELETE', path: ([name]) => `/admin/people/${encode(name)}`,
+    format: (_, [name]) => `Access revoked for ${name}.`,
+  },
+  'revoke-device': {
+    args: ['id'], method: 'DELETE', path: ([id]) => `/admin/devices/${encode(id)}`,
+    format: (_, [id]) => `Device #${id} revoked.`,
+  },
+};
+
+async function run() {
+  const { values, positionals: [name, ...args] } = parseArgs({
+    allowPositionals: true,
+    options: {
+      env: { type: 'string' }, json: { type: 'boolean' }, page: { type: 'string' },
+      status: { type: 'string' }, as: { type: 'string' },
+    },
+  });
+  const command = Object.hasOwn(commands, name) ? commands[name] : null;
+  if (!name) throw new Error(`Usage: ui-feedback <${Object.keys(commands).join('|')}>`);
+  if (!command) throw new Error(`Unknown command: ${name}.`);
+  if (args.length !== command.args.length) {
+    const argumentsHelp = command.args.map(arg => `<${arg}>`).join(' ');
+    throw new Error(`Usage: ui-feedback ${name} ${argumentsHelp}`);
+  }
+  for (const flag of ['page', 'status', 'as']) {
+    if (values[flag] !== undefined && !command.flags?.includes(flag)) {
+      throw new Error(`--${flag} is invalid for ${name}.`);
+    }
+  }
+
+  const file = values.env ? parseEnv(await readFile(values.env, 'utf8')) : {};
+  const endpoint = file.UI_FEEDBACK_URL ?? process.env.UI_FEEDBACK_URL;
+  const token = file.UI_FEEDBACK_ADMIN_TOKEN ?? process.env.UI_FEEDBACK_ADMIN_TOKEN;
+  if (!endpoint) throw new Error('UI_FEEDBACK_URL is required.');
+  if (!token) throw new Error('UI_FEEDBACK_ADMIN_TOKEN is required.');
+  const url = URL.parse(endpoint);
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.hash || url.search) {
+    throw new Error('UI_FEEDBACK_URL must be an HTTP or HTTPS base URL.');
+  }
+
+  const body = command.body?.(args);
+  const headers = { Authorization: `Bearer ${token}` };
+  if (body) headers['Content-Type'] = 'application/json';
+  if (values.as !== undefined) headers['X-UI-Feedback-As'] = values.as;
+  const response = await fetch(url.href.replace(/\/+$/, '') + command.path(args, values), {
+    method: command.method, headers, body: body && JSON.stringify(body), redirect: 'error',
+  });
+  const raw = await response.text();
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error(`HTTP ${response.status}: The service did not return JSON.`);
+  }
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${data.message ?? response.statusText}`);
+  const result = values.json ? raw : (command.format ?? output[name])(data, args);
+  if (result) console.log(result);
+}
+
+try {
+  await run();
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
