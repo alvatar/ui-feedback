@@ -77,3 +77,38 @@ test('keeps a mark attached when the name limit lands on a space', async ({ page
   await expect(pin).toHaveCSS('border-top-style', 'solid');
   expect(thread.anchor.context.name).toBe(name);
 });
+
+test('keeps a mark attached when CSS-hidden button text changes', async ({ page, service }) => {
+  await join(page, service);
+  await page.locator('#point-target').evaluate(node => {
+    node.insertAdjacentHTML('beforeend', '<button id="save"><span>Draft</span>Save<span> later</span></button>');
+    const [draft, later] = node.querySelectorAll('#save span');
+    draft.style.display = 'none';
+    later.style.visibility = 'hidden';
+  });
+  const target = page.locator('#save');
+  await expect(target).toHaveAccessibleName('Save');
+  await markPoint(page, target, 0.2, 0.5);
+  await post(page, 'Save action');
+  const { data: [thread] } = await service.request('/threads', { token: admin });
+  expect.soft(thread.anchor.context.name).toBe('Save');
+  await target.locator('span').first().evaluate(node => { node.textContent = 'Published'; });
+  await expect(target).toHaveAccessibleName('Save');
+  await expect(mark(page, thread.id)).toHaveCSS('border-top-style', 'solid', { timeout: 1000 });
+});
+
+test('uses hidden descendants of a directly referenced hidden label', async ({ page, service }) => {
+  await join(page, service);
+  await page.locator('#point-target').evaluate(node => {
+    node.insertAdjacentHTML('beforeend', `
+      <span id="save-label" hidden><span hidden>Save draft</span></span>
+      <button id="save" aria-labelledby="save-label">Save</button>
+    `);
+  });
+  const target = page.locator('#save');
+  await expect(target).toHaveAccessibleName('Save draft');
+  await markPoint(page, target, 0.5, 0.5);
+  await post(page, 'Labelled save action');
+  const { data: [thread] } = await service.request('/threads', { token: admin });
+  expect(thread.anchor.context.name).toBe('Save draft');
+});
