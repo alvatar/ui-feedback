@@ -50,7 +50,7 @@ test('follows a point within nested open roots and clips it inside a shadow scro
     await page.mouse.move(x, y);
     await page.mouse.wheel(0, 170);
   } else {
-    await touchDrag(page, x, y, 0, -85);
+    await touchDrag(page, x, y, 0, -95);
   }
   await expect.poll(() => scrollport.evaluate(node => node.scrollTop)).toBeGreaterThan(80);
   await expect(pin).toBeHidden();
