@@ -69,6 +69,7 @@ The library works the same with touch, mouse and pen, on iPhone and iPad (Safari
 A thread's anchor holds what the library needs to draw its mark again, and what an agent needs to find what the user pointed at:
 
 - `selector`: a CSS selector that matches only the anchor element. It is built from the element up: an `id` stops the walk; otherwise each step uses `data-testid`, `data-ui-feedback` or another stable `data-*` attribute when one is unique among its siblings, else the tag and `:nth-of-type()`.
+- `shadowHosts`: present only when the anchor is inside open shadow roots: the CSS selectors of the shadow hosts from the outermost to the innermost, each matched inside the previous host's shadow root (the first in the document). `selector` then matches the anchor inside the innermost root. The library finds the anchor by descending into open shadow roots at the marked point, and stops at a closed one.
 - `point` `{x, y}` or `rect` `{x, y, w, h}`: the position inside the anchor element's border box, as fractions of its width and height.
 - `fallback`: the same position in document coordinates (`x + scrollX`, `y + scrollY`), and the viewport size.
 - `context`: the anchor element's tag, `id`, role, accessible name or trimmed text (at most 200 characters), and its `outerHTML` with children cut at 1,000 characters.
