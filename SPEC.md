@@ -52,6 +52,7 @@ const feedback = mount({ endpoint: "/feedback" });
 - The accent is neon pink `#ff2d95`. The floating button, the pins and the rectangles use it, so they stand out on any page.
 - A pin: a 28 px pink circle with its number in white, a 2 px white ring and a soft shadow. A rectangle: a 2 px pink border with a pink fill at 12% opacity and the same shadow, its number in a small pink tag at its top left corner. A detached mark draws with a dashed border. A closed thread's mark is grey at 50% opacity.
 - The menu and the panels look like ordinary compact menus: a white background, a 1 px light border, 8 px rounded corners and a soft shadow; the system font at 14 px; 8 to 12 px padding; menu rows 32 px high with a hover background. Checkboxes keep their native size beside their label. The X is a plain × glyph at the top right, with no border or box. Buttons are compact, with the accent for the main action (Post, Reply).
+- The delete confirmation follows the same look, with **Delete** in red.
 - The selection line in comment mode and the selection preview use the accent.
 
 ### Comment mode
@@ -100,7 +101,7 @@ A thread's anchor holds what the library needs to draw its mark again, and what 
 ### The thread
 
 - A box beside the mark: each comment with its author, its time and its text (plain text, never parsed as HTML), and a field to reply.
-- Actions: **Reply**, **Close thread** / **Reopen thread**, **Delete comment** (on each comment), **Delete thread**. Deletes ask for confirmation.
+- Actions: **Reply**, **Close thread** / **Reopen thread**, **Delete comment** (on each comment), **Delete thread**. Deletes ask for confirmation in a small box drawn by the library inside the thread box, never a browser `confirm()`: the question, **Delete** in red and **Cancel**. Esc or a press outside the box cancels it.
 - A user may delete only their own comments, and a thread only when every comment in it is theirs. Close and reopen are open to every user.
 - The library fetches the page's threads when the page key changes, when it opens, and every 30 seconds while marks are shown.
 
