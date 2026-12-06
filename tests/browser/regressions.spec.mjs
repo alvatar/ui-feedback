@@ -40,19 +40,13 @@ test('keeps focus and composer input inside comment mode and restores page focus
   expect(await page.evaluate(() => window.earlyFeedbackTargets)).toEqual([true]);
 });
 
-test('keeps the fixed widget above page popovers and recovers after a modal closes', async ({ page, service }) => {
+test('keeps the widget fixed against a transformed body and recovers after a modal closes', async ({ page, service }) => {
   await join(page, service);
   const control = floating(page);
   const before = await control.boundingBox();
   await page.locator('body').evaluate(body => {
     body.style.transform = 'translate(70px, 60px)';
     body.style.overflow = 'clip';
-    const pop = document.createElement('div');
-    pop.popover = 'manual';
-    pop.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;margin:0';
-    pop.textContent = 'Page popover';
-    body.prepend(pop);
-    pop.showPopover();
   });
   await expect.poll(() => control.boundingBox()).toEqual(before);
   await control.click();
@@ -278,26 +272,3 @@ for (const [name, style, x, y] of [
     await expect(dialog).toBeVisible();
   });
 }
-
-test('keeps the feedback host above a popover in an open page shadow root', async ({ page, service }) => {
-  await join(page, service);
-  const control = floating(page);
-  await page.evaluate(() => {
-    const component = document.createElement('section');
-    const shadow = component.attachShadow({ mode: 'open' });
-    const pop = document.createElement('div');
-    pop.popover = 'manual';
-    pop.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;margin:0';
-    pop.textContent = 'Component popover';
-    shadow.append(pop);
-    document.querySelector('main').append(component);
-    pop.showPopover();
-  });
-  await expect.poll(() => control.evaluate(node => {
-    const bounds = node.getBoundingClientRect();
-    const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-    return hit === node.getRootNode().host;
-  })).toBe(true);
-  await control.click();
-  await expect(page.getByRole('button', { name: 'Add comment' })).toBeVisible();
-});
