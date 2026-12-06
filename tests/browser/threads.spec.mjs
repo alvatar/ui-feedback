@@ -1,13 +1,10 @@
 import { admin, pointAnchor } from '../support/service.mjs';
 import { browserTime, choose, expect, floating, join, mark, markPoint, post, test, threadId } from './support.mjs';
 
-async function confirmClick(page, button, message, action) {
-  const confirmation = page.waitForEvent('dialog', { timeout: 3000 }).then(async dialog => {
-    const question = dialog.message();
-    await dialog[action]();
-    expect(question).toBe(message);
-  });
-  await Promise.all([confirmation, button.click()]);
+async function confirmClick(thread, button, message, action) {
+  await button.click();
+  const confirmation = thread.getByRole('alertdialog', { name: message });
+  await confirmation.getByRole('button', { name: action, exact: true }).click();
 }
 
 test('shows plain-text replies, changes status, and enforces both deletion rights', async ({ browser, page, service }) => {
@@ -56,18 +53,18 @@ test('shows plain-text replies, changes status, and enforces both deletion right
       .getByRole('button', { name: 'Delete comment' })).toHaveCount(0);
     await expect(thread.getByRole('button', { name: 'Delete thread', exact: true })).toHaveCount(0);
     const removeReply = own.getByRole('button', { name: 'Delete comment', exact: true });
-    await confirmClick(second, removeReply, 'Delete this comment?', 'dismiss');
+    await confirmClick(otherThread, removeReply, 'Delete this comment?', 'Cancel');
     await expect(otherThread.getByText('kim reply')).toBeVisible();
-    await confirmClick(second, removeReply, 'Delete this comment?', 'accept');
+    await confirmClick(otherThread, removeReply, 'Delete this comment?', 'Delete');
     await expect(otherThread.getByText('kim reply')).toHaveCount(0);
 
     await page.reload();
     await pin.click();
     const removeThread = thread.getByRole('button', { name: 'Delete thread', exact: true });
-    await confirmClick(page, removeThread, 'Delete this thread?', 'dismiss');
+    await confirmClick(thread, removeThread, 'Delete this thread?', 'Cancel');
     await expect(pin).toBeVisible();
     expect((await service.request(`/threads/${id}`, { token: admin })).status).toBe(200);
-    await confirmClick(page, removeThread, 'Delete this thread?', 'accept');
+    await confirmClick(thread, removeThread, 'Delete this thread?', 'Delete');
     await expect(pin).toHaveCount(0);
     await expect(thread).toHaveCount(0);
     expect((await service.request(`/threads/${id}`, { token: admin })).status).toBe(404);
@@ -76,8 +73,8 @@ test('shows plain-text replies, changes status, and enforces both deletion right
     await post(page, 'Last comment');
     const last = mark(page, await threadId(service, 'Last comment'));
     await last.click();
-    await confirmClick(page, thread.getByRole('button', { name: 'Delete comment', exact: true }),
-      'Delete this comment?', 'accept');
+    await confirmClick(thread, thread.getByRole('button', { name: 'Delete comment', exact: true }),
+      'Delete this comment?', 'Delete');
     await expect(last).toHaveCount(0);
   } finally { await context.close(); }
 });

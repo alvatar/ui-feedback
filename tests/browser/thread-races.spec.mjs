@@ -53,8 +53,8 @@ test('a delayed reply cannot bring back a deleted thread', async ({ page, servic
     response.request().method() === 'POST');
   try {
     expect(await held.promise).toBe(201);
-    page.once('dialog', dialog => dialog.accept());
     await thread.getByRole('button', { name: 'Delete thread' }).click();
+    await thread.getByRole('alertdialog', { name: 'Delete this thread?' }).getByRole('button', { name: 'Delete' }).click();
     await expect(mark(page, id)).toHaveCount(0);
   } finally { release.resolve(); }
 

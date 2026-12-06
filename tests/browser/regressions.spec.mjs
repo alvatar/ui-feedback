@@ -91,12 +91,13 @@ test('applies saved replies and deletions when follow-up reads fail', async ({ p
   await expect(field).toBeEmpty();
   await expect(thread.getByText('Saved reply')).toBeVisible();
   await expect(thread.getByRole('alert')).toHaveCount(0);
-  page.once('dialog', dialog => dialog.accept());
+  const confirm = thread.getByRole('alertdialog', { name: 'Delete this comment?' }).getByRole('button', { name: 'Delete' });
   await thread.getByRole('listitem').filter({ hasText: 'Saved reply' }).getByRole('button', { name: 'Delete comment' }).click();
+  await confirm.click();
   await expect(thread.getByText('Saved reply')).toHaveCount(0);
   await expect(thread.getByText('Original comment')).toBeVisible();
-  page.once('dialog', dialog => dialog.accept());
   await thread.getByRole('button', { name: 'Delete comment' }).click();
+  await confirm.click();
   await expect(mark(page, id)).toHaveCount(0);
 });
 
