@@ -41,6 +41,12 @@ const feedback = mount({ endpoint: "/feedback" });
   - **Threads**: a panel that lists the threads of this page (open first, then closed) and, under a switch, of every page. Choosing a thread of this page scrolls its anchor into view and opens it. A thread of another page shows its address.
 - The button shows the count of open threads on the page.
 
+### Panels
+
+- The menu, the threads panel, the thread box and the comment box each have an **X** button at their top right that closes them. No panel has a text "Close" or "Cancel" button.
+- A tap or click outside the menu, the threads panel or the thread box closes it, and so does Esc. That press is consumed: it does not reach the page, so it does not also act on what is under it. A press on the floating button closes the open panel the same way and does nothing else.
+- The comment box does not close on a press outside it, so a draft is never lost by accident; there a press marks a new point or area, as in comment mode. Its X and Esc leave comment mode with nothing created.
+
 ### Comment mode
 
 - The host page should call `mount()` before its own scripts add listeners to `window`. The library adds its capture listeners to `window` at mount. A listener that the page added to `window` in the capture phase before mount can still see an input event, but only with the library's host element as its target; no listener on `document` or below sees it.
@@ -50,7 +56,7 @@ const feedback = mount({ endpoint: "/feedback" });
 - The library finds the anchor of the mark in the page under the layer, with `document.elementsFromPoint` and the layer excluded:
   - for a point, the deepest element under it;
   - for a rectangle, the deepest element whose box contains the whole rectangle (the nearest common ancestor of the elements at its corners that contains it, or `document.body`).
-- Then a box opens beside the mark, with a text field and **Post** and **Cancel**. Post creates the thread with its first comment and leaves comment mode. Esc or Cancel leaves comment mode with nothing created.
+- Then a box opens beside the mark, with a text field, **Post** and an X. Post creates the thread with its first comment and leaves comment mode. Esc or the X leaves comment mode with nothing created. While the box is open, a new press outside it moves the mark: the box follows and keeps its text.
 - After leaving comment mode, the page works as before.
 
 ### Phones and tablets
@@ -87,7 +93,7 @@ A thread's anchor holds what the library needs to draw its mark again, and what 
 ### The thread
 
 - A box beside the mark: each comment with its author, its time and its text (plain text, never parsed as HTML), and a field to reply.
-- Actions: **Reply**, **Close** / **Reopen**, **Delete comment** (on each comment), **Delete thread**. Deletes ask for confirmation.
+- Actions: **Reply**, **Close thread** / **Reopen thread**, **Delete comment** (on each comment), **Delete thread**. Deletes ask for confirmation.
 - A user may delete only their own comments, and a thread only when every comment in it is theirs. Close and reopen are open to every user.
 - The library fetches the page's threads when the page key changes, when it opens, and every 30 seconds while marks are shown.
 
@@ -167,6 +173,7 @@ All bodies are JSON. Errors are `{"error": "<code>", "message": "<sentence>"}`.
   - the invite link joins and leaves the address clean; a revoked device sees "Not invited";
   - the page's own styles (aggressive global CSS in the example) do not change the library's look, and the library's do not change the page;
   - the library runs under `default-src 'self'` with no console error;
+  - panels: each panel's X closes it; a press outside the menu, the threads panel and the thread box closes it and a page button under that press is not activated; Esc closes them; a press outside the comment box moves the mark and keeps the typed text; no panel shows a text Close or Cancel button;
   - with touch: tap and drag in comment mode mark a point and a rectangle without scrolling the page; the button drags with a finger; outside comment mode a swipe scrolls the page; every control is at least 44 by 44 px; on a phone the comment box opens as a bottom sheet;
   - with the visual viewport reduced as by an on-screen keyboard, the comment box's text field stays inside it.
 - **Service** (`node --test`, a temporary database per test): every route, its rights and its errors, invite reissue, revoking, the rate limits with an injected clock, body and text limits, settings validation, restart keeps data.
