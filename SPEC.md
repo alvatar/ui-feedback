@@ -47,6 +47,13 @@ const feedback = mount({ endpoint: "/feedback" });
 - A tap or click outside the menu, the threads panel or the thread box closes it, and so does Esc. That press is consumed: it does not reach the page, so it does not also act on what is under it. A press on the floating button closes the open panel the same way and does nothing else.
 - The comment box does not close on a press outside it, so a draft is never lost by accident; there a press marks a new point or area, as in comment mode. Its X and Esc leave comment mode with nothing created.
 
+### Look
+
+- The accent is neon pink `#ff2d95`. The floating button, the pins and the rectangles use it, so they stand out on any page.
+- A pin: a 28 px pink circle with its number in white, a 2 px white ring and a soft shadow. A rectangle: a 2 px pink border with a pink fill at 12% opacity and the same shadow, its number in a small pink tag at its top left corner. A detached mark draws with a dashed border. A closed thread's mark is grey at 50% opacity.
+- The menu and the panels look like ordinary compact menus: a white background, a 1 px light border, 8 px rounded corners and a soft shadow; the system font at 14 px; 8 to 12 px padding; menu rows 32 px high with a hover background. Checkboxes keep their native size beside their label. The X is a plain × glyph at the top right, with no border or box. Buttons are compact, with the accent for the main action (Post, Reply).
+- The selection line in comment mode and the selection preview use the accent.
+
 ### Comment mode
 
 - The host page should call `mount()` before its own scripts add listeners to `window`. The library adds its capture listeners to `window` at mount. A listener that the page added to `window` in the capture phase before mount can still see an input event, but only with the library's host element as its target; no listener on `document` or below sees it.
@@ -65,7 +72,7 @@ The library works the same with touch, mouse and pen, on iPhone and iPad (Safari
 
 - Every gesture uses pointer events. The button, the selection layer and the marks set `touch-action: none`, so a drag on them never scrolls or zooms the page. Outside comment mode, the page scrolls and zooms as usual.
 - In comment mode, a tap marks a point and a drag marks a rectangle, as with a mouse. The movement threshold for a tap is 8 px for touch and 4 px for mouse or pen.
-- Every control is at least 44 by 44 px.
+- On touch, every control's tap area is at least 44 by 44 px. The visible control can be smaller: a checkbox keeps its native size inside a taller row, and the X is a plain glyph.
 - The button, the menu, the panels and the comment box stay inside the visible area, using `visualViewport` where the browser has it: when the on-screen keyboard opens, when the page is zoomed, and in the safe areas of a notched screen (`env(safe-area-inset-*)`). The text field of the comment box stays visible above the keyboard.
 - On a screen under 600 px wide, the thread and the comment box open as a sheet at the bottom of the screen instead of beside the mark.
 - Text fields use a font size of at least 16 px, so iOS Safari does not zoom into them.
