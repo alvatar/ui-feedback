@@ -4,14 +4,16 @@ test('isolates the feedback backdrop from page styles', async ({ page, service }
   await join(page, service);
   await page.evaluate(() => {
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync('::backdrop { background: red !important; pointer-events: auto !important; }');
+    sheet.replaceSync(`::backdrop {
+      background: red !important; pointer-events: auto !important; backdrop-filter: blur(8px) !important;
+    }`);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   });
   const backdrop = await page.locator('div[popover]:popover-open').evaluate(host => {
     const style = getComputedStyle(host, '::backdrop');
-    return [style.backgroundColor, style.pointerEvents];
+    return [style.backgroundColor, style.pointerEvents, style.display];
   });
-  expect(backdrop).toEqual(['rgba(0, 0, 0, 0)', 'none']);
+  expect(backdrop).toEqual(['rgba(0, 0, 0, 0)', 'none', 'none']);
 });
 
 test('reclaims delayed page focus during selection and composition', async ({ page, service }) => {
