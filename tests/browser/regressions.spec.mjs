@@ -277,3 +277,26 @@ for (const [name, style, x, y] of [
     await expect(dialog).toBeVisible();
   });
 }
+
+test('keeps the feedback host above a popover in an open page shadow root', async ({ page, service }) => {
+  await join(page, service);
+  const control = floating(page);
+  await page.evaluate(() => {
+    const component = document.createElement('section');
+    const shadow = component.attachShadow({ mode: 'open' });
+    const pop = document.createElement('div');
+    pop.popover = 'manual';
+    pop.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;margin:0';
+    pop.textContent = 'Component popover';
+    shadow.append(pop);
+    document.querySelector('main').append(component);
+    pop.showPopover();
+  });
+  await expect.poll(() => control.evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    return hit === node.getRootNode().host;
+  })).toBe(true);
+  await control.click();
+  await expect(page.getByRole('button', { name: 'Add comment' })).toBeVisible();
+});
