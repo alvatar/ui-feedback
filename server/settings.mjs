@@ -4,9 +4,11 @@ export function readSettings(env = process.env) {
   const adminToken = env.UI_FEEDBACK_ADMIN_TOKEN;
   const joinUrl = env.UI_FEEDBACK_JOIN_URL;
   const listen = env.UI_FEEDBACK_LISTEN ?? '127.0.0.1:8320';
-  if (!database?.trim()) throw new Error('UI_FEEDBACK_DB is required.');
-  if (!adminToken || adminToken.length < 32) {
-    throw new Error('UI_FEEDBACK_ADMIN_TOKEN must be at least 32 characters.');
+  if (!database?.trim() || database === ':memory:') {
+    throw new Error('UI_FEEDBACK_DB must name a database file.');
+  }
+  if (!adminToken || !/^[\x21-\x7e]{32,}$/.test(adminToken)) {
+    throw new Error('UI_FEEDBACK_ADMIN_TOKEN must have at least 32 visible ASCII characters.');
   }
   if (!joinUrl || !/^https?:\/\//i.test(joinUrl) || joinUrl.includes('#') ||
       !['http:', 'https:'].includes(URL.parse(joinUrl)?.protocol)) {

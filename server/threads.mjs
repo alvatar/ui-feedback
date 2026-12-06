@@ -1,9 +1,5 @@
 import { transaction } from './database.mjs';
-import { HttpError } from './http.mjs';
-
-function missing(kind) {
-  return new HttpError(404, 'not_found', `${kind} was not found.`);
-}
+import { HttpError, notFound } from './http.mjs';
 
 function assertOwner(actor, personId) {
   if (!actor.admin && actor.id !== personId) {
@@ -16,7 +12,7 @@ function publicComment({ id, threadId, author, text, created, personId }) {
 }
 
 /** Prepare thread and comment queries. */
-export function threadStore(db, timestamp) {
+export function threadStore(db, timestamp, recordUse) {
   const fields = `id, page, url, anchor, status, created, created_by AS createdBy,
     closed_at AS closedAt, closed_by AS closedBy`;
   const commentFields = 'id, thread_id AS threadId, person_id AS personId, author, text, created';
@@ -37,7 +33,7 @@ export function threadStore(db, timestamp) {
 
   function getRow(id) {
     const row = byId.get(id);
-    if (!row) throw missing('Thread');
+    if (!row) throw notFound('Thread');
     return row;
   }
 
@@ -50,6 +46,13 @@ export function threadStore(db, timestamp) {
     return publicComment(commentById.get(id, result.lastInsertRowid));
   }
 
+  function mutate(actor, work) {
+    return transaction(db, () => {
+      recordUse(actor);
+      return work();
+    });
+  }
+
   return {
     list(page, status) {
       return all.all(page, page, status, status).map(withComments);
@@ -58,7 +61,7 @@ export function threadStore(db, timestamp) {
       return withComments(getRow(id));
     },
     create({ page, url, anchor, text }, actor) {
-      return transaction(db, () => {
+      return mutate(actor, () => {
         const created = timestamp();
         const id = insertThread.run(page, url, anchor, created, actor.name).lastInsertRowid;
         addComment(id, text, actor, created);
@@ -66,13 +69,13 @@ export function threadStore(db, timestamp) {
       });
     },
     reply(id, text, actor) {
-      return transaction(db, () => {
+      return mutate(actor, () => {
         getRow(id);
         return addComment(id, text, actor, timestamp());
       });
     },
     changeStatus(id, status, actor) {
-      return transaction(db, () => {
+      return mutate(actor, () => {
         const thread = getRow(id);
         if (thread.status === status) return withComments(thread);
         const closing = status === 'closed';
@@ -81,17 +84,17 @@ export function threadStore(db, timestamp) {
       });
     },
     deleteComment(id, cid, actor) {
-      transaction(db, () => {
+      mutate(actor, () => {
         getRow(id);
         const comment = commentById.get(id, cid);
-        if (!comment) throw missing('Comment');
+        if (!comment) throw notFound('Comment');
         assertOwner(actor, comment.personId);
         deleteComment.run(cid);
         if (!hasComments.get(id)) deleteThread.run(id);
       });
     },
     deleteThread(id, actor) {
-      transaction(db, () => {
+      mutate(actor, () => {
         getRow(id);
         for (const row of comments.all(id)) assertOwner(actor, row.personId);
         deleteThread.run(id);

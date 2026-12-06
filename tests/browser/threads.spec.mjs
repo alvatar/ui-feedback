@@ -1,8 +1,8 @@
-import { admin } from '../support/service.mjs';
+import { admin, pointAnchor } from '../support/service.mjs';
 import { choose, expect, floating, join, mark, markPoint, post, test, threadId } from './support.mjs';
 
 test('shows plain-text replies, changes status, and enforces both deletion rights', async ({ browser, page, service }) => {
-  await join(page, service, 'Pat');
+  await join(page, service, 'pat');
   await markPoint(page, page.locator('#point-target'));
   await post(page, '<strong>First comment</strong>');
   const id = await threadId(service, '<strong>First comment</strong>');
@@ -10,20 +10,20 @@ test('shows plain-text replies, changes status, and enforces both deletion right
   await pin.click();
   const thread = page.getByRole('dialog', { name: 'Thread' });
   await expect(thread.getByText('<strong>First comment</strong>', { exact: true })).toBeVisible();
-  await expect(thread.getByText('Pat', { exact: true })).toBeVisible();
+  await expect(thread.getByText('pat', { exact: true })).toBeVisible();
   await expect(thread.locator('time')).toBeVisible();
 
   const context = await browser.newContext({ viewport: page.viewportSize() });
   try {
     const second = await context.newPage();
-    await join(second, service, 'Kim');
+    await join(second, service, 'kim');
     await mark(second, id).click();
     const otherThread = second.getByRole('dialog', { name: 'Thread' });
     await expect(otherThread.getByRole('button', { name: 'Delete comment', exact: true })).toHaveCount(0);
     await expect(otherThread.getByRole('button', { name: 'Delete thread', exact: true })).toHaveCount(0);
-    await otherThread.getByRole('textbox', { name: 'Reply' }).fill('Kim reply');
+    await otherThread.getByRole('textbox', { name: 'Reply' }).fill('kim reply');
     await otherThread.getByRole('button', { name: 'Reply', exact: true }).click();
-    await expect(otherThread.getByText('Kim reply', { exact: true })).toBeVisible();
+    await expect(otherThread.getByText('kim reply', { exact: true })).toBeVisible();
     await expect(otherThread.getByRole('button', { name: 'Delete comment', exact: true })).toHaveCount(1);
 
     await otherThread.getByRole('button', { name: 'Close', exact: true }).click();
@@ -34,15 +34,15 @@ test('shows plain-text replies, changes status, and enforces both deletion right
 
     await page.reload();
     await pin.click();
-    await expect(thread.getByText('Kim reply')).toBeVisible();
+    await expect(thread.getByText('kim reply')).toBeVisible();
     await expect(thread.getByRole('button', { name: 'Delete comment', exact: true })).toHaveCount(1);
     await expect(thread.getByRole('button', { name: 'Delete thread', exact: true })).toHaveCount(0);
     second.once('dialog', dialog => dialog.dismiss());
     await otherThread.getByRole('button', { name: 'Delete comment', exact: true }).click();
-    await expect(otherThread.getByText('Kim reply')).toBeVisible();
+    await expect(otherThread.getByText('kim reply')).toBeVisible();
     second.once('dialog', dialog => dialog.accept());
     await otherThread.getByRole('button', { name: 'Delete comment', exact: true }).click();
-    await expect(otherThread.getByText('Kim reply')).toHaveCount(0);
+    await expect(otherThread.getByText('kim reply')).toHaveCount(0);
 
     await page.reload();
     await pin.click();
@@ -65,7 +65,7 @@ test('shows plain-text replies, changes status, and enforces both deletion right
 async function seed(service, page, text, closed = false) {
   const response = await service.request('/threads', { method: 'POST', token: admin, body: {
     page, url: service.url + page, text,
-    anchor: { selector: '#point-target', point: { x: 0.5, y: 0.5 } },
+    anchor: { ...pointAnchor('#point-target', { id: 'point-target', name: 'Point target' }), point: { x: 0.5, y: 0.5 } },
   } });
   if (closed) await service.request(`/threads/${response.data.id}/close`, { method: 'POST', token: admin });
   return response.data.id;

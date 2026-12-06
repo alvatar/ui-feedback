@@ -111,9 +111,9 @@ test('joins from the invite, cleans the address, and signs out a revoked device'
   await page.getByRole('button', { name: 'Not invited' }).click();
   expect(apiCalls).toEqual([]);
 
-  await join(page, service, 'Jo');
+  await join(page, service, 'jo');
   await expect(page).toHaveURL(service.url + '/example/');
-  expect((await page.evaluate(() => JSON.parse(localStorage.getItem('ui-feedback:session')))).name).toBe('Jo');
+  expect((await page.evaluate(() => JSON.parse(localStorage.getItem('ui-feedback:session')))).name).toBe('jo');
   await page.reload();
   await expect(floating(page)).toBeVisible();
   const people = (await service.request('/admin/people', { token: admin })).data;

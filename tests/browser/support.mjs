@@ -18,7 +18,7 @@ export const test = base.extend({
 });
 
 /** Open an invite the same way a reviewer receives it. */
-export async function join(page, service, name = 'Pat') {
+export async function join(page, service, name = 'pat') {
   const invite = await service.invite(name);
   expect(invite.status).toBe(201);
   await page.goto(invite.data.link);

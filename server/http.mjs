@@ -10,6 +10,11 @@ export class HttpError extends Error {
   }
 }
 
+/** Return the public error for a missing resource. */
+export function notFound(kind) {
+  return new HttpError(404, 'not_found', `${kind} was not found.`);
+}
+
 /** Send a JSON response with caching disabled. */
 export function json(response, status, value, headers = {}) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8',

@@ -15,7 +15,7 @@ export function createService(settings) {
   const db = openDatabase(database);
   const timestamp = () => new Date(now()).toISOString();
   const people = peopleStore(db, settings, timestamp);
-  const threads = threadStore(db, timestamp);
+  const threads = threadStore(db, timestamp, people.recordUse);
   const route = createRouter({ people, threads, db, limit: createLimiter(now), trustProxy });
 
   const server = createServer(async (request, response) => {

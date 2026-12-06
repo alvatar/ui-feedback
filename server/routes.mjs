@@ -1,3 +1,5 @@
+import { serializeAnchor } from './anchor.mjs';
+import { personName } from './people.mjs';
 import { HttpError, readBody } from './http.mjs';
 
 const ok = { ok: true };
@@ -25,12 +27,12 @@ function newThread(body) {
   if (typeof body.url !== 'string' || !body.url || countCharacters(body.url) > 2048) {
     throw invalid('A page URL of at most 2,048 characters is required.');
   }
-  if (!body.anchor || typeof body.anchor !== 'object' || Array.isArray(body.anchor)) {
-    throw invalid('The anchor must be an object.');
+  const url = URL.parse(body.url);
+  if (!/^https?:\/\/[^/\\@\s]+\//i.test(body.url) || /[\s#\\]/.test(body.url) ||
+      !url || url.username || url.password || url.pathname + url.search !== body.page) {
+    throw invalid('The URL must be a full page address matching the page key.');
   }
-  const anchor = JSON.stringify(body.anchor);
-  if (Buffer.byteLength(anchor) > 16 * 1024) throw invalid('The anchor exceeds 16 KB.');
-  return { page: body.page, url: body.url, anchor, text: text(body.text) };
+  return { page: body.page, url: body.url, anchor: serializeAnchor(body.anchor), text: text(body.text) };
 }
 
 function decode(segment) {
@@ -78,12 +80,11 @@ export function createRouter({ people, threads, db, limit, trustProxy }) {
     }],
     ['POST', /^\/admin\/invites$/, 'admin', async ({ request }) => {
       const { name } = await readBody(request);
-      if (typeof name !== 'string' || !name.trim()) throw invalid('A name is required.');
-      return people.invite(name.trim());
+      return people.invite(personName(name));
     }, 201],
     ['GET', /^\/admin\/people$/, 'admin', () => people.list()],
     ['DELETE', /^\/admin\/people\/([^/]+)$/, 'admin', ({ params }) => {
-      people.revokePerson(decode(params[0]));
+      people.revokePerson(personName(decode(params[0])));
       return ok;
     }],
     ['DELETE', /^\/admin\/devices\/(\d+)$/, 'admin', ({ params }) => {
@@ -93,7 +94,7 @@ export function createRouter({ people, threads, db, limit, trustProxy }) {
   ];
 
   return async (request, url) => {
-    const path = url.pathname.replace(/^\/feedback(?=\/)/, '');
+    const path = (request.url?.split('?')[0] ?? url.pathname).replace(/^\/feedback(?=\/)/, '');
     for (const [method, pattern, access, handler, status = 200] of routes) {
       if (method !== request.method) continue;
       const match = pattern.exec(path);
@@ -102,6 +103,7 @@ export function createRouter({ people, threads, db, limit, trustProxy }) {
       if (actor && !actor.admin) {
         const write = writes.has(method);
         limit(`device:${actor.device}:${write ? 'write' : 'read'}`, write ? 30 : 120);
+        if (!write) people.recordUse(actor);
       }
       if (method !== 'POST' && hasBody(request)) await readBody(request);
       return { status, data: await handler({ request, url, actor, params: match.slice(1) }) };
