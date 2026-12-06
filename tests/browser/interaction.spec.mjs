@@ -86,8 +86,17 @@ test('comment mode blocks page events and escapes or cancels without posting', a
   await field.pressSequentially('Discard me');
   await expect(field).toHaveValue('Discard me');
   expect(await log()).toEqual(beforeClick);
+  // Capture through the Cancel click, before the exposed page can receive hover events.
+  await action.evaluate(button => {
+    button.addEventListener('focus', () => {
+      const counter = document.querySelector('#event-count');
+      counter.dataset.countsAtFocus = counter.dataset.counts;
+    }, { once: true });
+  });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  expect(await log()).toEqual(beforeClick);
+  await expect(dialog).toHaveCount(0);
+  await expect(action).toBeFocused();
+  expect(JSON.parse(await events.getAttribute('data-counts-at-focus'))).toEqual(beforeClick);
 
   const nested = page.locator('#inner-scroll');
   const area = page.locator('#area-target');
