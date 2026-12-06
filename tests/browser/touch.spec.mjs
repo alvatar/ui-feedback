@@ -1,5 +1,5 @@
 import { admin } from '../support/service.mjs';
-import { expect, floating, join, mark, markPoint, post, test } from './support.mjs';
+import { choose, expect, floating, join, mark, markPoint, post, test, threadId } from './support.mjs';
 
 async function largeControls(locator) {
   for (const control of await locator.all()) {
@@ -12,19 +12,20 @@ async function largeControls(locator) {
 
 test('sizes controls and opens the composer and thread as sheets on phones', async ({ page, service }) => {
   await join(page, service);
+  await largeControls(floating(page));
   const width = page.viewportSize().width;
   const phone = width < 600;
+  const bottomSheet = async locator => {
+    await expect.poll(async () => {
+      const box = await locator.boundingBox();
+      return Math.max(Math.abs(box.width - width), Math.abs(box.y + box.height - page.viewportSize().height));
+    }).toBeLessThan(1);
+  };
   const composer = page.getByRole('dialog', { name: 'Add comment' });
   await markPoint(page, page.locator('#point-target'));
   await largeControls(composer.locator('button, textarea, input'));
   await expect(composer.getByRole('textbox')).toHaveCSS('font-size', '16px');
-  if (phone) {
-    await expect.poll(async () => (await composer.boundingBox()).width).toBeCloseTo(width, 0);
-    await expect.poll(async () => {
-      const box = await composer.boundingBox();
-      return box.y + box.height;
-    }).toBeCloseTo(page.viewportSize().height, 0);
-  }
+  if (phone) await bottomSheet(composer);
   await post(page, 'Sheet test');
   const { data: [thread] } = await service.request('/threads', { token: admin });
   const pin = mark(page, thread.id);
@@ -32,8 +33,27 @@ test('sizes controls and opens the composer and thread as sheets on phones', asy
   await pin.click();
   const panel = page.getByRole('dialog', { name: 'Thread' });
   await largeControls(panel.locator('button, textarea'));
-  if (phone) await expect.poll(async () => (await panel.boundingBox()).width).toBeCloseTo(width, 0);
+  if (phone) await bottomSheet(panel);
   await panel.getByRole('button', { name: 'Close thread view' }).click();
+
+  const target = page.locator('#point-target');
+  await target.scrollIntoViewIfNeeded();
+  const rect = await target.boundingBox();
+  const x = rect.x + rect.width * 0.6;
+  const y = rect.y + rect.height * 0.4;
+  await choose(page, 'Add comment');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 12, y + 10);
+  await page.mouse.up();
+  await post(page, 'Small rectangle');
+  const area = mark(page, await threadId(service, 'Small rectangle'));
+  await expect(area).toBeVisible();
+  await largeControls(area);
+  await area.click({ position: { x: 3, y: 3 } });
+  await expect(panel.getByText('Small rectangle')).toBeVisible();
+  await panel.getByRole('button', { name: 'Close thread view' }).click();
+
   await floating(page).click();
   await largeControls(page.getByLabel('Feedback menu').getByRole('button'));
   await page.getByRole('button', { name: 'Threads', exact: true }).click();
@@ -71,6 +91,18 @@ test('keeps controls inside a panned visual viewport and the field above a simul
   await page.evaluate(([w, h]) => window.simulateKeyboard(w, h), [width, height]);
   await assertInside(box);
   await assertInside(field);
+  await expect.poll(() => field.evaluate(node => {
+    const field = node.getBoundingClientRect();
+    const panel = node.closest('[role="dialog"]');
+    const bounds = panel.getBoundingClientRect();
+    const { offsetTop, height, offsetLeft, width } = visualViewport;
+    const top = bounds.top + panel.clientTop;
+    const left = bounds.left + panel.clientLeft;
+    return field.top >= Math.max(top, offsetTop) - 0.5 &&
+      field.bottom <= Math.min(top + panel.clientHeight, offsetTop + height) + 0.5 &&
+      field.left >= Math.max(left, offsetLeft) - 0.5 &&
+      field.right <= Math.min(left + panel.clientWidth, offsetLeft + width) + 0.5;
+  })).toBe(true);
   await box.getByRole('button', { name: 'Cancel' }).click();
   await assertInside(floating(page));
   await floating(page).click();
