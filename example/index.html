@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>UI Feedback Example</title>
   <link rel="stylesheet" href="/example/example.css">
   <script type="module" src="/example/example.mjs"></script>
@@ -13,6 +13,9 @@
       <h1>Review this page</h1>
       <p>Use the floating feedback button to leave a note on a point or an area.</p>
       <button id="page-action" type="button">Page action</button>
+      <button id="push-view" type="button">Open another view</button>
+      <button id="replace-view" type="button">Replace this view</button>
+      <input id="page-input" class="floating" aria-label="Page notes" type="text">
       <p>Page action clicks <output id="action-count">0</output> · Events received <output id="event-count">0</output></p>
     </header>
     <section aria-labelledby="point-title">

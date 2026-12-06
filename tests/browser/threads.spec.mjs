@@ -1,5 +1,14 @@
 import { admin, pointAnchor } from '../support/service.mjs';
-import { choose, expect, floating, join, mark, markPoint, post, test, threadId } from './support.mjs';
+import { browserTime, choose, expect, floating, join, mark, markPoint, post, test, threadId } from './support.mjs';
+
+async function confirmClick(page, button, message, action) {
+  const confirmation = page.waitForEvent('dialog', { timeout: 3000 }).then(async dialog => {
+    const question = dialog.message();
+    await dialog[action]();
+    expect(question).toBe(message);
+  });
+  await Promise.all([confirmation, button.click()]);
+}
 
 test('shows plain-text replies, changes status, and enforces both deletion rights', async ({ browser, page, service }) => {
   await join(page, service, 'pat');
@@ -11,7 +20,10 @@ test('shows plain-text replies, changes status, and enforces both deletion right
   const thread = page.getByRole('dialog', { name: 'Thread' });
   await expect(thread.getByText('<strong>First comment</strong>', { exact: true })).toBeVisible();
   await expect(thread.getByText('pat', { exact: true })).toBeVisible();
-  await expect(thread.locator('time')).toBeVisible();
+  const firstRow = thread.getByRole('listitem').filter({ hasText: 'First comment' });
+  await expect(firstRow.locator('time')).toBeVisible();
+  await expect(firstRow.locator('time')).toHaveText(browserTime);
+  await expect(firstRow.locator('time')).toHaveAttribute('datetime', browserTime);
 
   const context = await browser.newContext({ viewport: page.viewportSize() });
   try {
@@ -24,7 +36,10 @@ test('shows plain-text replies, changes status, and enforces both deletion right
     await otherThread.getByRole('textbox', { name: 'Reply' }).fill('kim reply');
     await otherThread.getByRole('button', { name: 'Reply', exact: true }).click();
     await expect(otherThread.getByText('kim reply', { exact: true })).toBeVisible();
-    await expect(otherThread.getByRole('button', { name: 'Delete comment', exact: true })).toHaveCount(1);
+    const own = otherThread.getByRole('listitem').filter({ hasText: 'kim reply' });
+    const foreign = otherThread.getByRole('listitem').filter({ hasText: 'First comment' });
+    await expect(own.getByRole('button', { name: 'Delete comment' })).toBeVisible();
+    await expect(foreign.getByRole('button', { name: 'Delete comment' })).toHaveCount(0);
 
     await otherThread.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(otherThread.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
@@ -35,19 +50,23 @@ test('shows plain-text replies, changes status, and enforces both deletion right
     await page.reload();
     await pin.click();
     await expect(thread.getByText('kim reply')).toBeVisible();
-    await expect(thread.getByRole('button', { name: 'Delete comment', exact: true })).toHaveCount(1);
+    await expect(firstRow.getByRole('button', { name: 'Delete comment' })).toBeVisible();
+    await expect(thread.getByRole('listitem').filter({ hasText: 'kim reply' })
+      .getByRole('button', { name: 'Delete comment' })).toHaveCount(0);
     await expect(thread.getByRole('button', { name: 'Delete thread', exact: true })).toHaveCount(0);
-    second.once('dialog', dialog => dialog.dismiss());
-    await otherThread.getByRole('button', { name: 'Delete comment', exact: true }).click();
+    const removeReply = own.getByRole('button', { name: 'Delete comment', exact: true });
+    await confirmClick(second, removeReply, 'Delete this comment?', 'dismiss');
     await expect(otherThread.getByText('kim reply')).toBeVisible();
-    second.once('dialog', dialog => dialog.accept());
-    await otherThread.getByRole('button', { name: 'Delete comment', exact: true }).click();
+    await confirmClick(second, removeReply, 'Delete this comment?', 'accept');
     await expect(otherThread.getByText('kim reply')).toHaveCount(0);
 
     await page.reload();
     await pin.click();
-    page.once('dialog', dialog => dialog.accept());
-    await thread.getByRole('button', { name: 'Delete thread', exact: true }).click();
+    const removeThread = thread.getByRole('button', { name: 'Delete thread', exact: true });
+    await confirmClick(page, removeThread, 'Delete this thread?', 'dismiss');
+    await expect(pin).toBeVisible();
+    expect((await service.request(`/threads/${id}`, { token: admin })).status).toBe(200);
+    await confirmClick(page, removeThread, 'Delete this thread?', 'accept');
     await expect(pin).toHaveCount(0);
     await expect(thread).toHaveCount(0);
     expect((await service.request(`/threads/${id}`, { token: admin })).status).toBe(404);
@@ -56,8 +75,8 @@ test('shows plain-text replies, changes status, and enforces both deletion right
     await post(page, 'Last comment');
     const last = mark(page, await threadId(service, 'Last comment'));
     await last.click();
-    page.once('dialog', dialog => dialog.accept());
-    await thread.getByRole('button', { name: 'Delete comment', exact: true }).click();
+    await confirmClick(page, thread.getByRole('button', { name: 'Delete comment', exact: true }),
+      'Delete this comment?', 'accept');
     await expect(last).toHaveCount(0);
   } finally { await context.close(); }
 });
@@ -103,22 +122,49 @@ test('shows and hides marks, lists threads, and follows history navigation', asy
   await panel.getByRole('button', { name: /Another page/ }).click();
   await expect(panel.getByText(service.url + '/example/?view=other', { exact: true })).toBeVisible();
 
-  await page.evaluate(() => history.pushState(null, '', '?view=other'));
+  await panel.getByRole('button', { name: 'Close panel' }).click();
+  await page.getByRole('button', { name: 'Open another view' }).click();
+  await expect(page).toHaveURL(service.url + '/example/?view=other');
   await expect(mark(page, other)).toBeVisible();
   await expect(mark(page, open)).toHaveCount(0);
   await page.goBack();
+  await expect(page).toHaveURL(service.url + '/example/');
   await expect(mark(page, open)).toBeVisible();
-  await page.evaluate(() => history.replaceState(null, '', '?view=other'));
+  await page.getByRole('button', { name: 'Replace this view' }).click();
+  await expect(page).toHaveURL(service.url + '/example/?view=other');
   await expect(mark(page, other)).toBeVisible();
+  await expect(mark(page, open)).toHaveCount(0);
 });
 
 test('refreshes shown marks after 30 seconds', async ({ page, service }) => {
-  await page.clock.install();
+  const time = Date.parse(browserTime);
+  await page.clock.install({ time });
+  await page.clock.pauseAt(time + 1000);
+  const isPageFetch = url => url.pathname === '/feedback/threads' && url.searchParams.get('page') === '/example/';
+  const fetches = [];
+  page.on('request', request => {
+    if (request.method() === 'GET' && isPageFetch(new URL(request.url()))) fetches.push(request.url());
+  });
+  const first = page.waitForResponse(response => isPageFetch(new URL(response.url())));
   await join(page, service);
-  await page.locator('#point-target').scrollIntoViewIfNeeded();
-  await expect(floating(page)).toHaveAccessibleName('Feedback (0 open threads)');
+  expect(await (await first).json()).toEqual([]);
   const id = await seed(service, '/example/', 'New since loading');
-  await page.clock.fastForward(30_000);
-  await expect(mark(page, id)).toBeVisible();
+  await page.clock.fastForward(29_999);
+  expect(fetches).toHaveLength(1);
+  await expect(mark(page, id)).toHaveCount(0);
+
+  const poll = page.waitForResponse(response => isPageFetch(new URL(response.url())));
+  await page.clock.runFor(1);
+  expect((await (await poll).json())[0].id).toBe(id);
   await expect(floating(page)).toHaveAccessibleName('Feedback (1 open thread)');
+  await page.clock.runFor(32);
+  await expect(mark(page, id)).toBeVisible();
+  expect(fetches).toHaveLength(2);
+
+  const menuFetch = page.waitForResponse(response => isPageFetch(new URL(response.url())));
+  await choose(page, 'Hide comments');
+  await menuFetch;
+  await expect(mark(page, id)).toHaveCount(0);
+  await page.clock.fastForward(30_000);
+  expect(fetches).toHaveLength(3);
 });

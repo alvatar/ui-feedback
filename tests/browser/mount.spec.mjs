@@ -20,6 +20,7 @@ test('uses a cross-origin service and restores the page on unmount', async ({ pa
     });
     document.querySelector('header').append(control);
   `;
+  let connect = false;
   const site = createServer(async (request, response) => {
     if (request.url === '/example/example.mjs') {
       response.writeHead(200, { 'Content-Type': 'text/javascript' }).end(script);
@@ -27,7 +28,7 @@ test('uses a cross-origin service and restores the page on unmount', async ({ pa
     }
     const original = await fetch(service.url + request.url);
     const headers = Object.fromEntries(original.headers);
-    if (request.url === '/example/') {
+    if (connect && request.url === '/example/') {
       headers['content-security-policy'] = `default-src 'self'; connect-src 'self' ${service.url}`;
     }
     response.writeHead(original.status, headers)
@@ -40,6 +41,15 @@ test('uses a cross-origin service and restores the page on unmount', async ({ pa
   service.settings.joinUrl = origin + '/example/';
 
   try {
+    const invite = await service.invite('pat');
+    const blocked = page.waitForEvent('console', message =>
+      message.type() === 'error' && /Content Security Policy/i.test(message.text()) &&
+      message.text().includes(service.url + '/feedback/join'));
+    await page.goto(invite.data.link);
+    await blocked;
+    await expect(page.getByRole('button', { name: 'Not invited' })).toBeVisible();
+    connect = true;
+    await page.goto('about:blank');
     await join(page, service);
     await markPoint(page, page.locator('#point-target'));
     await post(page, 'Feedback sent to the other origin');

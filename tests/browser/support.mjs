@@ -2,12 +2,13 @@ import { expect, test as base } from '@playwright/test';
 import { admin, fixture } from '../support/service.mjs';
 
 export { expect };
+export const browserTime = '2026-03-04T05:06:07.000Z';
 
 /** A browser test with its own API and database. */
 export const test = base.extend({
   async service({}, use) {
     const cleanup = [];
-    const service = await fixture({ after: callback => cleanup.unshift(callback) });
+    const service = await fixture({ after: callback => cleanup.unshift(callback) }, { now: () => Date.parse(browserTime) });
     service.settings.joinUrl = service.url + '/example/';
     try {
       await use(service);
@@ -75,4 +76,18 @@ export async function threadId(service, text) {
 /** Find the visible button for a numbered mark. */
 export function mark(page, id) {
   return page.getByRole('button', { name: `Thread ${id}`, exact: true });
+}
+
+/** Send a complete finger gesture through Chromium's touch input. */
+export async function touchDrag(page, x, y, dx, dy) {
+  const client = await page.context().newCDPSession(page);
+  try {
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (const step of [0.25, 0.5, 0.75, 1]) {
+      await client.send('Input.dispatchTouchEvent', {
+        type: 'touchMove', touchPoints: [{ x: x + dx * step, y: y + dy * step }],
+      });
+    }
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally { await client.detach(); }
 }

@@ -8,12 +8,8 @@ function box(left, top, width, height) {
 }
 
 function documentWithElements() {
-  const elements = [];
-  const doc = {
-    querySelectorAll(selector) {
-      return elements.filter(element => matches(element, selector));
-    },
-  };
+  const ids = new Map();
+  const doc = { querySelectorAll: selector => ids.get(selector) ?? [] };
   function add(tag, parent, attributes = {}, bounds = box(0, 0, 100, 100)) {
     const element = {
       localName: tag, id: attributes.id ?? '', ownerDocument: doc, parentElement: parent,
@@ -21,57 +17,42 @@ function documentWithElements() {
       getAttribute: name => attributes[name] ?? null, getBoundingClientRect: () => bounds,
     };
     parent?.children.push(element);
-    elements.push(element);
     return element;
   }
   doc.body = add('body', add('html'));
-  return { doc, add };
-}
-
-function matches(element, selector) {
-  const [step, ...parents] = selector.split(' > ').reverse();
-  if (!element) return false;
-  const id = /^#(.+)$/.exec(step);
-  const data = /^(\w+)\[(data-[\w-]+)="([^"]*)"\]$/.exec(step);
-  const nth = /^(\w+):nth-of-type\((\d+)\)$/.exec(step);
-  const own = id ? element.id === id[1] : data
-    ? element.localName === data[1] && element.getAttribute(data[2]) === data[3] : nth
-      ? element.localName === nth[1] &&
-        (element.parentElement?.children.filter(sibling => sibling.localName === nth[1]).indexOf(element) ?? 0) + 1 === Number(nth[2])
-      : element.localName === step;
-  return own && (!parents.length || matches(element.parentElement, parents.reverse().join(' > ')));
+  return { doc, add, ids };
 }
 
 test('selectors use unique IDs, data attributes and positions as needed', () => {
-  const { doc, add } = documentWithElements();
+  const { doc, add, ids } = documentWithElements();
   const region = add('main', doc.body, { id: 'preview' });
+  ids.set('#preview', [region]);
   add('main', doc.body);
   const row = add('div', region, { 'data-testid': 'track', 'data-ui-feedback': 'row' });
   add('div', region, { 'data-ui-feedback': 'row' });
-  const a = add('span', row);
+  add('span', row);
   const b = add('span', row);
   const byFeature = add('aside', region, { 'data-feature': 'billing' });
   const duplicate = add('div', region, { 'data-testid': 'repeat' });
   add('div', region, { 'data-testid': 'repeat' });
   assert.equal(selectorFor(region), '#preview');
-  assert.match(selectorFor(b), /data-testid="track".*span:nth-of-type\(2\)/);
-  assert.match(selectorFor(byFeature), /data-feature="billing"/);
-  assert.match(selectorFor(duplicate), /div:nth-of-type\(3\)/);
-  for (const element of [region, row, a, b, byFeature, duplicate]) {
-    assert.deepEqual(doc.querySelectorAll(selectorFor(element)), [element]);
-  }
+  assert.equal(selectorFor(b), '#preview > div[data-testid="track"] > span:nth-of-type(2)');
+  assert.equal(selectorFor(byFeature), '#preview > aside[data-feature="billing"]');
+  assert.equal(selectorFor(duplicate), '#preview > div:nth-of-type(3)');
 });
 
 test('selectors with IDs or unique data attributes survive sibling insertion', () => {
-  const { doc, add } = documentWithElements();
+  const { doc, add, ids } = documentWithElements();
   const region = add('main', doc.body, { id: 'region' });
+  ids.set('#region', [region]);
   const row = add('div', region, { 'data-ui-feedback': 'target' });
-  const selectors = [selectorFor(region), selectorFor(row)];
-  doc.body.children.unshift(add('main', null));
-  region.children.unshift(add('div', null));
-  assert.deepEqual([selectorFor(region), selectorFor(row)], selectors);
-  assert.deepEqual(doc.querySelectorAll(selectors[0]), [region]);
-  assert.deepEqual(doc.querySelectorAll(selectors[1]), [row]);
+  for (const [node, selector] of [[region, '#region'], [row, '#region > div[data-ui-feedback="target"]']]) {
+    assert.equal(selectorFor(node), selector);
+    const parent = node.parentElement;
+    add(node.localName, parent);
+    parent.children.unshift(parent.children.pop());
+    assert.equal(selectorFor(node), selector);
+  }
 });
 
 test('box fractions round trip points and rectangles and scale independently', () => {
@@ -101,4 +82,13 @@ test('rectangle anchors climb from corner elements until the box fits', () => {
   assert.equal(anchorForRect(doc, { x: 20, y: 17, w: 4, h: 2 }), upper);
   doc.elementsFromPoint = () => [];
   assert.equal(anchorForRect(doc, { x: 20, y: 17, w: 4, h: 2 }), doc.body);
+});
+
+test('a later corner can rule out the first hit even when its box contains the rectangle', () => {
+  const { doc, add } = documentWithElements();
+  const parent = add('section', doc.body);
+  const under = add('div', parent, {}, box(0, 0, 100, 100));
+  const over = add('div', parent, {}, box(40, 40, 40, 40));
+  doc.elementsFromPoint = (x, y) => x >= 40 && y >= 40 ? [over, under, parent] : [under, parent];
+  assert.equal(anchorForRect(doc, { x: 20, y: 20, w: 40, h: 40 }), parent);
 });

@@ -31,13 +31,20 @@ test('posts and draws a point and a rectangle, including the drag preview', asyn
   await post(page, 'Point feedback');
   const pin = mark(page, await threadId(service, 'Point feedback'));
   await assertPoint(pin, pointTarget);
+  await expect(pin.locator('.mark-number')).toHaveText('1');
+  await expect(pin.locator('.mark-number')).toBeVisible();
+  await expect(pin).toHaveCSS('border-radius', '50%');
   const areaTarget = page.locator('#area-target');
   const release = await markRectangle(page, areaTarget);
-  await expect(page.getByRole('img', { name: 'Selected area' })).toBeVisible();
+  const preview = page.getByRole('img', { name: 'Selected area' });
+  await assertRect(preview, areaTarget);
   await release();
   await post(page, 'Rectangle feedback');
   const outline = mark(page, await threadId(service, 'Rectangle feedback'));
   await assertRect(outline, areaTarget);
+  await expect(outline.locator('.mark-number')).toHaveText('2');
+  await expect(outline.locator('.mark-number')).toBeVisible();
+  await expect(outline.locator('.mark-outline')).toHaveCSS('border-top-style', 'solid');
 
   const { data: threads } = await service.request('/threads', { token: admin });
   const [point, area] = threads.map(thread => thread.anchor);
@@ -48,7 +55,7 @@ test('posts and draws a point and a rectangle, including the drag preview', asyn
   expect(point.context.name).toBe('Point target');
   expect(point.context.outerHTML).toContain('id="point-target"');
   expect(point.viewport.devicePixelRatio).toBeGreaterThanOrEqual(1);
-  expect(point.userAgent).toMatch(/Chrome/);
+  expect(point.userAgent).toBe(await page.evaluate(() => navigator.userAgent));
   expect(area.selector).toBe('#area-target');
   expect(area.rect.w).toBeCloseTo(0.45, 2);
   expect(area.rect.h).toBeCloseTo(0.4, 2);
@@ -56,57 +63,70 @@ test('posts and draws a point and a rectangle, including the drag preview', asyn
 
 test('keeps marks within 1 px across window scroll, nested scroll, resize and insertion', async ({ page, service }) => {
   await join(page, service);
-  const point = page.locator('#point-target');
   const area = page.locator('#area-target');
-  await markPoint(page, point);
+  const scroller = page.locator('#inner-scroll');
+  await scroller.evaluate(node => {
+    document.documentElement.style.overflowAnchor = 'none';
+    node.style.overflowAnchor = 'none';
+    node.parentElement.style.overflowAnchor = 'none';
+  });
+  await markPoint(page, area);
   await post(page, 'Moving point');
   const pin = mark(page, await threadId(service, 'Moving point'));
   const release = await markRectangle(page, area);
   await release();
   await post(page, 'Moving rectangle');
   const outline = mark(page, await threadId(service, 'Moving rectangle'));
-  await area.evaluate(element => element.scrollIntoView({ block: 'center' }));
-  await page.evaluate(() => scrollBy(0, 15));
-  await assertRect(outline, area);
-  await point.evaluate(element => element.scrollIntoView({ block: 'center' }));
-  await page.evaluate(() => scrollBy(0, 18));
-  await assertPoint(pin, point);
+  const settled = async () => {
+    await assertRect(outline, area);
+    await assertPoint(pin, area);
+    return area.boundingBox();
+  };
 
-  await area.evaluate(element => element.scrollIntoView({ block: 'center' }));
-  await page.locator('#inner-scroll').evaluate(element => { element.scrollTop += 12; });
-  await assertRect(outline, area);
-  await page.locator('#outer-scroll').evaluate(element => { element.scrollTop += 10; });
-  await assertRect(outline, area);
+  let baseline = await settled();
+  const windowY = await page.evaluate(() => scrollY);
+  await page.mouse.move(5, 120);
+  await page.mouse.wheel(0, 25);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(windowY);
+  expect((await settled()).y).not.toBe(baseline.y);
 
+  for (const [selector, x] of [['#inner-scroll', 16], ['#outer-scroll', 4]]) {
+    const scroller = page.locator(selector);
+    baseline = await settled();
+    const before = await scroller.evaluate(node => node.scrollTop);
+    const box = await scroller.boundingBox();
+    await page.mouse.move(box.x + x, baseline.y + 55);
+    await page.mouse.wheel(0, 10);
+    await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBeGreaterThan(before);
+    expect((await settled()).y).not.toBe(baseline.y);
+  }
+
+  baseline = await settled();
   const viewport = page.viewportSize();
-  await page.setViewportSize({ width: viewport.width + 90, height: viewport.height - 55 });
-  await assertRect(outline, area);
-  await point.evaluate(element => element.scrollIntoView({ block: 'center' }));
-  await assertPoint(pin, point);
+  await page.setViewportSize({ width: Math.min(viewport.width - 80, 650), height: viewport.height });
+  expect((await settled()).width).not.toBe(baseline.width);
 
-  await page.locator('#point-target').evaluate(element => {
-    const content = document.createElement('p');
-    content.textContent = 'Inserted before the point target';
-    element.before(content);
+  baseline = await settled();
+  await area.evaluate(node => {
+    const inserted = document.createElement('div');
+    inserted.style.height = '18px';
+    node.before(inserted);
   });
-  await assertPoint(pin, point);
-  await area.evaluate(element => {
-    element.scrollIntoView({ block: 'center' });
-    const content = document.createElement('p');
-    content.textContent = 'Inserted before the area target';
-    element.before(content);
-  });
-  await assertRect(outline, area);
+  expect((await settled()).y).toBeCloseTo(baseline.y + 18, 0);
 });
 
 test('detaches removed anchors, hides hidden anchors, and clips scrolling marks', async ({ page, service }) => {
   await join(page, service);
   const target = page.locator('#point-target');
+  await target.scrollIntoViewIfNeeded();
+  const origin = await target.boundingBox();
+  const initialScroll = await page.evaluate(() => scrollY);
+  const docX = origin.x + origin.width * 0.3;
+  const docY = origin.y + origin.height * 0.4 + initialScroll;
   await markPoint(page, target);
   await post(page, 'May detach');
   const id = await threadId(service, 'May detach');
   const pin = mark(page, id);
-  const before = await pin.boundingBox();
   await target.evaluate(element => { element.parentElement.hidden = true; });
   await expect(pin).toBeHidden();
   await choose(page, 'Threads');
@@ -115,10 +135,15 @@ test('detaches removed anchors, hides hidden anchors, and clips scrolling marks'
   await target.evaluate(element => { element.parentElement.hidden = false; });
   await expect(pin).toBeVisible();
   await target.evaluate(element => element.remove());
+  await page.mouse.move(5, 120);
+  await page.mouse.wheel(0, 45);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(initialScroll);
+  const actualScroll = await page.evaluate(() => scrollY);
   await expect(pin).toHaveCSS('border-top-style', 'dashed');
   await withinOne(async () => {
     const box = await pin.boundingBox();
-    return box ? Math.max(Math.abs(box.x - before.x), Math.abs(box.y - before.y)) : Infinity;
+    return box ? Math.max(Math.abs(box.x + box.width / 2 - docX),
+      Math.abs(box.y + box.height / 2 + actualScroll - docY)) : Infinity;
   });
 
   const area = page.locator('#area-target');
@@ -127,10 +152,52 @@ test('detaches removed anchors, hides hidden anchors, and clips scrolling marks'
   await post(page, 'Inside a scroller');
   const outline = mark(page, await threadId(service, 'Inside a scroller'));
   await expect(outline).toBeVisible();
-  await page.locator('#inner-scroll').evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const scroller = page.locator('#inner-scroll');
+  const scrollport = await scroller.boundingBox();
+  const position = await outline.boundingBox();
+  await scroller.evaluate((node, move) => { node.scrollTop += move; }, position.y - scrollport.y + 20);
+  await expect(outline).toBeVisible();
+  await withinOne(async () => Math.abs((await outline.boundingBox()).y - scrollport.y + 20));
+  const clipped = await outline.boundingBox();
+  const outer = await page.locator('#outer-scroll').boundingBox();
+  const x = clipped.x + clipped.width / 2;
+  const inside = Math.max(scrollport.y, outer.y, 0) + 10;
+  expect(inside).toBeLessThan(clipped.y + clipped.height);
+  await page.mouse.click(x, scrollport.y - 5);
+  await expect(page.getByRole('dialog', { name: 'Thread' })).toHaveCount(0);
+  await page.mouse.click(x, inside);
+  await expect(page.getByRole('dialog', { name: 'Thread' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close thread view' }).click();
+  await scroller.evaluate(element => { element.scrollTop = element.scrollHeight; });
   await expect(outline).toBeHidden();
   await choose(page, 'Threads');
   await page.getByRole('button', { name: /Inside a scroller/ }).click();
   await expect(outline).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Thread' })).toBeVisible();
+});
+
+test('stable ID and data selectors uniquely match escaped values across sibling insertion', async ({ page, service }) => {
+  await page.goto(service.url + '/example/');
+  const matches = await page.evaluate(async () => {
+    const { selectorFor } = await import('/lib/anchors.mjs');
+    const region = document.querySelector('#point-target');
+    const values = ['1:"quoted"\\name', 'signed "data"\\value\nnext'];
+    const targets = values.map((value, i) => {
+      const node = document.createElement('span');
+      node.setAttribute(i === 0 ? 'id' : 'data-testid', value);
+      region.append(node);
+      return node;
+    });
+    return targets.map(node => {
+      const selector = selectorFor(node);
+      const unique = () => {
+        const hits = document.querySelectorAll(selector);
+        return hits.length === 1 && hits[0] === node;
+      };
+      const before = unique();
+      node.before(document.createElement('span'));
+      return [before, unique(), selectorFor(node) === selector];
+    });
+  });
+  expect(matches).toEqual([[true, true, true], [true, true, true]]);
 });
