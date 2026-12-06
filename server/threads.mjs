@@ -1,0 +1,101 @@
+import { transaction } from './database.mjs';
+import { HttpError } from './http.mjs';
+
+function missing(kind) {
+  return new HttpError(404, 'not_found', `${kind} was not found.`);
+}
+
+function assertOwner(actor, personId) {
+  if (!actor.admin && actor.id !== personId) {
+    throw new HttpError(403, 'forbidden', 'You do not own the comments.');
+  }
+}
+
+function publicComment({ id, threadId, author, text, created }) {
+  return { id, threadId, author, text, created };
+}
+
+/** Prepare thread and comment queries. */
+export function threadStore(db, timestamp) {
+  const fields = `id, page, url, anchor, status, created, created_by AS createdBy,
+    closed_at AS closedAt, closed_by AS closedBy`;
+  const commentFields = 'id, thread_id AS threadId, person_id AS personId, author, text, created';
+  const byId = db.prepare(`SELECT ${fields} FROM thread WHERE id = ?`);
+  const all = db.prepare(`
+    SELECT ${fields} FROM thread
+    WHERE (? IS NULL OR page = ?) AND (? = 'all' OR status = ?)
+    ORDER BY id
+  `);
+  const comments = db.prepare(`SELECT ${commentFields} FROM comment WHERE thread_id = ? ORDER BY id`);
+  const commentById = db.prepare(`SELECT ${commentFields} FROM comment WHERE thread_id = ? AND id = ?`);
+  const insertThread = db.prepare('INSERT INTO thread (page, url, anchor, created, created_by) VALUES (?, ?, ?, ?, ?)');
+  const insertComment = db.prepare('INSERT INTO comment (thread_id, person_id, author, text, created) VALUES (?, ?, ?, ?, ?)');
+  const updateStatus = db.prepare('UPDATE thread SET status = ?, closed_at = ?, closed_by = ? WHERE id = ?');
+  const deleteThread = db.prepare('DELETE FROM thread WHERE id = ?');
+  const deleteComment = db.prepare('DELETE FROM comment WHERE id = ?');
+  const hasComments = db.prepare('SELECT 1 FROM comment WHERE thread_id = ? LIMIT 1');
+
+  function getRow(id) {
+    const row = byId.get(id);
+    if (!row) throw missing('Thread');
+    return row;
+  }
+
+  function withComments(row) {
+    return { ...row, anchor: JSON.parse(row.anchor), comments: comments.all(row.id).map(publicComment) };
+  }
+
+  function addComment(id, text, actor, created) {
+    const result = insertComment.run(id, actor.id, actor.name, text, created);
+    return publicComment(commentById.get(id, result.lastInsertRowid));
+  }
+
+  return {
+    list(page, status) {
+      return all.all(page, page, status, status).map(withComments);
+    },
+    get(id) {
+      return withComments(getRow(id));
+    },
+    create({ page, url, anchor, text }, actor) {
+      return transaction(db, () => {
+        const created = timestamp();
+        const id = insertThread.run(page, url, anchor, created, actor.name).lastInsertRowid;
+        addComment(id, text, actor, created);
+        return withComments(getRow(id));
+      });
+    },
+    reply(id, text, actor) {
+      return transaction(db, () => {
+        getRow(id);
+        return addComment(id, text, actor, timestamp());
+      });
+    },
+    changeStatus(id, status, actor) {
+      return transaction(db, () => {
+        const thread = getRow(id);
+        if (thread.status === status) return withComments(thread);
+        const closing = status === 'closed';
+        updateStatus.run(status, closing ? timestamp() : null, closing ? actor.name : null, id);
+        return withComments(getRow(id));
+      });
+    },
+    deleteComment(id, cid, actor) {
+      transaction(db, () => {
+        getRow(id);
+        const comment = commentById.get(id, cid);
+        if (!comment) throw missing('Comment');
+        assertOwner(actor, comment.personId);
+        deleteComment.run(cid);
+        if (!hasComments.get(id)) deleteThread.run(id);
+      });
+    },
+    deleteThread(id, actor) {
+      transaction(db, () => {
+        getRow(id);
+        for (const row of comments.all(id)) assertOwner(actor, row.personId);
+        deleteThread.run(id);
+      });
+    },
+  };
+}
