@@ -1,3 +1,5 @@
+import { locationText } from '../lib/thread-details.mjs';
+
 const escaped = new Map([['\t', '\\t'], ['\n', '\\n'], ['\r', '\\r']]);
 
 function terminal(value, multiline = false) {
@@ -30,11 +32,17 @@ export const output = {
   list(threads) {
     return threads.map(thread => {
       const last = thread.comments.at(-1);
+      const { state, location, presence } = thread;
       return [thread.id, thread.status, thread.page, summary(thread.anchor),
-        thread.comments.length, last?.author, last?.created].map(value => terminal(value)).join('\t');
+        thread.comments.length, last?.author, last?.created,
+        ...(state || location || presence ? [state, locationText(location)] : []),
+        ...(presence ? [presence.mark, presence.at, presence.state] : []),
+      ].map(value => terminal(value)).join('\t');
     }).join('\n');
   },
   show(thread) {
+    const { state, location, snapshot, presence } = thread;
+    const where = locationText(location);
     return [
       `Thread #${thread.id} (${thread.status})`,
       `Page: ${terminal(thread.page)}`,
@@ -42,6 +50,11 @@ export const output = {
       `Created: ${terminal(thread.created)} by ${terminal(thread.createdBy)}`,
       ...(thread.closedAt ? [`Closed: ${terminal(thread.closedAt)} by ${terminal(thread.closedBy)}`] : []),
       `Anchor: ${anchorJSON(thread.anchor)}`,
+      ...(state ? [`Page state: ${terminal(state)}`] : []),
+      ...(where ? [`Location: ${terminal(where)}`] : []),
+      ...(presence ? [`Mark: ${terminal(presence.mark)} at ${terminal(presence.at)}` +
+        (presence.state ? ` (page state: ${terminal(presence.state)})` : '')] : []),
+      ...(snapshot ? [`Snapshot:\n${terminal(snapshot, true)}`] : []),
       ...thread.comments.map(commentLine),
     ].join('\n\n');
   },

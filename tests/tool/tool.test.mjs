@@ -196,3 +196,27 @@ test('escapes terminal controls and keeps each list item on one line', async t =
   assert.equal((await cli(service, 'show', id, '--json')).stdout,
     (await service.request('/threads/' + id, { token: admin })).text + '\n');
 });
+
+test('list and show print captured context and the latest presence', async t => {
+  const service = await fixture(t, { now: () => Date.parse(firstTime) });
+  const token = await service.person('reviewer');
+  const snapshot = '<main>\n<button data-ui-feedback-anchor="">Go</button>\x1b</main>';
+  const created = await service.request('/threads', { method: 'POST', token, body: {
+    page, url: fullUrl, anchor, text: 'Comment', state: 'Draft\tview',
+    location: { role: 'main', name: 'Workspace', heading: 'Shipping' }, snapshot,
+  } });
+  const id = created.data.id;
+  await service.request('/presence', { method: 'POST', token, body: {
+    reports: [{ id, mark: 'hidden', at: replyTime, state: 'Preview' }],
+  } });
+  const { stdout: listing } = await cli(service, 'list');
+  assert.deepEqual(listing.trimEnd().split('\t').slice(7), [
+    'Draft\\tview', 'Workspace (main) › Shipping', 'hidden', replyTime, 'Preview',
+  ]);
+  assert.equal(listing.split('\n').length, 2);
+  const { stdout: show } = await cli(service, 'show', String(id));
+  assert.ok(show.includes('Page state: Draft\\tview'));
+  assert.ok(show.includes('Location: Workspace (main) › Shipping'));
+  assert.ok(show.includes('Mark: hidden at ' + replyTime + ' (page state: Preview)'));
+  assert.ok(show.includes('Snapshot:\n<main>\n<button data-ui-feedback-anchor="">Go</button>\\x1b</main>'));
+});

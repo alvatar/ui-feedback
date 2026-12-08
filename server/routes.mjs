@@ -1,6 +1,7 @@
 import { serializeAnchor } from './anchor.mjs';
 import { personName } from './people.mjs';
 import { HttpError, readBody } from './http.mjs';
+import { presenceReports, threadDetails } from './thread-details.mjs';
 
 const ok = { ok: true };
 const writes = new Set(['POST', 'DELETE']);
@@ -32,7 +33,8 @@ function newThread(body) {
       !url || url.username || url.password || url.pathname + url.search !== body.page) {
     throw invalid('The URL must be a full page address matching the page key.');
   }
-  return { page: body.page, url: body.url, anchor: serializeAnchor(body.anchor), text: text(body.text) };
+  return { page: body.page, url: body.url, anchor: serializeAnchor(body.anchor),
+    text: text(body.text), details: threadDetails(body) };
 }
 
 function decode(segment) {
@@ -60,6 +62,10 @@ export function createRouter({ people, threads, db, limit, trustProxy }) {
     }],
     ['POST', /^\/threads$/, 'any', async ({ request, actor }) =>
       threads.create(newThread(await readBody(request)), actor), 201],
+    ['POST', /^\/presence$/, 'session', async ({ request, actor }) => {
+      threads.reportPresence(presenceReports(await readBody(request)), actor);
+      return ok;
+    }],
     ['GET', /^\/threads\/(\d+)$/, 'any', ({ params }) => threads.get(params[0])],
     ['POST', /^\/threads\/(\d+)\/comments$/, 'any', async ({ request, params, actor }) => {
       const body = await readBody(request);
@@ -102,7 +108,8 @@ export function createRouter({ people, threads, db, limit, trustProxy }) {
         people.authenticate(request.headers.authorization, access), request.headers['x-ui-feedback-as']);
       if (actor && !actor.admin) {
         const write = writes.has(method);
-        limit(`device:${actor.device}:${write ? 'write' : 'read'}`, write ? 30 : 120);
+        const bucket = path === '/presence' ? 'presence' : write ? 'write' : 'read';
+        limit(`device:${actor.device}:${bucket}`, write ? 30 : 120);
         if (!write) people.recordUse(actor);
       }
       if (method !== 'POST' && hasBody(request)) await readBody(request);

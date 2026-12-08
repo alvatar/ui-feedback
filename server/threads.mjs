@@ -14,17 +14,26 @@ function publicComment({ id, threadId, author, text, created, personId }) {
 /** Prepare thread and comment queries. */
 export function threadStore(db, timestamp, recordUse) {
   const fields = `id, page, url, anchor, status, created, created_by AS createdBy,
-    closed_at AS closedAt, closed_by AS closedBy`;
+    closed_at AS closedAt, closed_by AS closedBy, thread_context.data AS context, thread_presence.data AS presence`;
+  const joined = `FROM thread
+    LEFT JOIN thread_context ON thread_context.thread_id = thread.id
+    LEFT JOIN thread_presence ON thread_presence.thread_id = thread.id`;
   const commentFields = 'id, thread_id AS threadId, person_id AS personId, author, text, created';
-  const byId = db.prepare(`SELECT ${fields} FROM thread WHERE id = ?`);
+  const byId = db.prepare(`SELECT ${fields} ${joined} WHERE id = ?`);
   const all = db.prepare(`
-    SELECT ${fields} FROM thread
+    SELECT ${fields} ${joined}
     WHERE (? IS NULL OR page = ?) AND (? = 'all' OR status = ?)
     ORDER BY id
   `);
   const comments = db.prepare(`SELECT ${commentFields} FROM comment WHERE thread_id = ? ORDER BY id`);
   const commentById = db.prepare(`SELECT ${commentFields} FROM comment WHERE thread_id = ? AND id = ?`);
   const insertThread = db.prepare('INSERT INTO thread (page, url, anchor, created, created_by) VALUES (?, ?, ?, ?, ?)');
+  const insertContext = db.prepare('INSERT INTO thread_context (thread_id, data) VALUES (?, ?)');
+  const upsertPresence = db.prepare(`
+    INSERT INTO thread_presence (thread_id, data)
+    SELECT id, ? FROM thread WHERE id = ?
+    ON CONFLICT(thread_id) DO UPDATE SET data = excluded.data
+  `);
   const insertComment = db.prepare('INSERT INTO comment (thread_id, person_id, author, text, created) VALUES (?, ?, ?, ?, ?)');
   const updateStatus = db.prepare('UPDATE thread SET status = ?, closed_at = ?, closed_by = ? WHERE id = ?');
   const deleteThread = db.prepare('DELETE FROM thread WHERE id = ?');
@@ -37,8 +46,11 @@ export function threadStore(db, timestamp, recordUse) {
     return row;
   }
 
-  function withComments(row) {
-    return { ...row, anchor: JSON.parse(row.anchor), comments: comments.all(row.id).map(publicComment) };
+  function withComments({ context, presence, ...row }) {
+    return {
+      ...row, anchor: JSON.parse(row.anchor), ...(context && JSON.parse(context)),
+      ...(presence && { presence: JSON.parse(presence) }), comments: comments.all(row.id).map(publicComment),
+    };
   }
 
   function addComment(id, text, actor, created) {
@@ -60,12 +72,18 @@ export function threadStore(db, timestamp, recordUse) {
     get(id) {
       return withComments(getRow(id));
     },
-    create({ page, url, anchor, text }, actor) {
+    create({ page, url, anchor, text, details }, actor) {
       return mutate(actor, () => {
         const created = timestamp();
         const id = insertThread.run(page, url, anchor, created, actor.name).lastInsertRowid;
+        if (Object.keys(details).length) insertContext.run(id, JSON.stringify(details));
         addComment(id, text, actor, created);
         return withComments(getRow(id));
+      });
+    },
+    reportPresence(reports, actor) {
+      mutate(actor, () => {
+        for (const { id, ...report } of reports) upsertPresence.run(JSON.stringify(report), id);
       });
     },
     reply(id, text, actor) {

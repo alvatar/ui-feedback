@@ -36,6 +36,14 @@ export function openDatabase(file) {
         closed_at TEXT,
         closed_by TEXT
       );
+      CREATE TABLE IF NOT EXISTS thread_context (
+        thread_id INTEGER PRIMARY KEY REFERENCES thread(id) ON DELETE CASCADE,
+        data TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS thread_presence (
+        thread_id INTEGER PRIMARY KEY REFERENCES thread(id) ON DELETE CASCADE,
+        data TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS comment (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         thread_id INTEGER NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
