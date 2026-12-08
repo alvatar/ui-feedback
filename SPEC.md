@@ -16,11 +16,12 @@ Each part works on its own. `example/` holds a page with long scrolling content 
 
 ```js
 import { mount } from "./ui-feedback/lib/ui-feedback.mjs";
-const feedback = mount({ endpoint: "/feedback" });
+const feedback = mount({ endpoint: "/feedback", state: () => "Reviewing the draft" });
 // feedback.unmount() removes everything it added.
 ```
 
 - `endpoint` is the base URL of the service, on the same origin or on another one.
+- Optional `state` is a synchronous function called with no arguments. It returns a short string naming the host app’s current state, or `undefined`. The library trims it, keeps at most 200 Unicode code points, and omits blank strings, non-string results and exceptions.
 - The page key of a thread is `location.pathname + location.search`. The library watches `pushState`, `replaceState` and `popstate`, and shows the threads of the current address.
 - Everything the library draws is inside one shadow root, on a host element appended to `document.body` with `popover="manual"` and shown with `showPopover()`, so it sits in the top layer: above every stacking context of the page, and placed against the viewport even when the page transforms or filters `body`. The library never reacts to other elements entering the top layer, so it does not fight a page's popups or a browser extension's menus (a password manager's, for example). It shows its host again, on top of them, only when the user acts on it: opening the menu or a panel, or entering comment mode. so the page's styles do not reach it and its styles do not reach the page. It adds no global names and changes no element of the page.
 - The library loads nothing from another origin and uses no inline script or `eval`, so it runs under `Content-Security-Policy: default-src 'self'` with a same-origin endpoint. A cross-origin endpoint needs the page's CSP to allow it in `connect-src`, and the service to list the page's origin in `UI_FEEDBACK_ORIGINS`. It sets its styles through a constructed style sheet (`adoptedStyleSheets`) in its shadow root.
@@ -50,7 +51,7 @@ const feedback = mount({ endpoint: "/feedback" });
 ### Look
 
 - The accent is neon pink `#ff2d95`. The floating button, the pins and the rectangles use it, so they stand out on any page. The button is filled with the accent while comments are shown, and hollow (white, with a 3 px accent ring and an accent number) while they are hidden.
-- A pin: a 28 px pink circle with its number in white, a 2 px white ring and a soft shadow. A rectangle: a 2 px pink border with a pink fill at 12% opacity and the same shadow, its number in a small pink tag at its top left corner. A detached mark draws with a dashed border. A closed thread's mark is grey at 50% opacity.
+- A pin: a 28 px pink circle with its number in white, a 2 px white ring and a soft shadow. A rectangle: a 2 px pink border with a pink fill at 12% opacity and the same shadow, its number in a small pink tag at its top left corner. A hidden or gone anchor draws with a dashed border. A gone anchor also draws a small cross below the pin or rectangle. A closed thread's mark is grey at 50% opacity.
 - The menu and the panels look like ordinary compact menus: a white background, a 1 px light border, 8 px rounded corners and a soft shadow; the system font at 14 px; 8 to 12 px padding; menu rows 32 px high with a hover background. Checkboxes keep their native size beside their label. The X is a plain × glyph at the top right, with no border or box. Buttons are compact, with the accent for the main action (Post, Reply).
 - The delete confirmation follows the same look, with **Delete** in red.
 - The selection line in comment mode and the selection preview use the accent.
@@ -89,18 +90,26 @@ A thread's anchor holds what the library needs to draw its mark again, and what 
 - `context`: the anchor element's tag, `id`, role, accessible name or trimmed text (at most 200 characters), and its `outerHTML` with children cut at 1,000 characters.
 - `viewport` `{width, height, devicePixelRatio}` and `userAgent` at the time of the mark.
 
+### Context at the mark
+
+- On each completed point or rectangle selection, including when a draft is moved, the library samples `state()` and captures the location and surrounding HTML. Posting stores this selection's context with the thread.
+- The region is the nearest dialog, landmark or qualifying HTML container, starting at the anchor and walking its composed ancestors, or the body. The containers are `dialog`, `main`, `nav`, `header`, `aside`, `form`, and `section` with an accessible name. ARIA dialog, alertdialog and landmark roles also qualify (a region needs a name).
+- `location` contains the region's `role` and accessible `name` where available, and `heading`, the nearest preceding rendered heading in that region's composed order. These strings are each at most 200 Unicode code points. A body fallback has only a heading if one is found. Empty location fields are omitted.
+- `snapshot` is at most 8,192 UTF-8 bytes of HTML. The copied anchor has a `data-ui-feedback-anchor` attribute. The snapshot keeps the anchor and as much nearby markup as fits, even when earlier content exceeds the limit. Open shadow contents and assigned slot content are included where they form the region around the anchor. The widget and script, style and template contents are excluded. The library never modifies the host DOM to mark the snapshot.
+
 ### Drawing the marks
 
 - A point is a numbered pin; a rectangle is an outlined box with the same number. Closed threads draw faded, or not at all when "Show closed" is off in the threads panel.
-- Each mark is placed from its anchor element's current box (`getBoundingClientRect`) and its fractions, so it moves with the element: on window scroll, on scroll of any scrolling ancestor (scroll listeners with `capture: true`), on resize, on layout changes (`ResizeObserver` on the anchors) and on DOM changes (`MutationObserver` on `document.body`). Updates are batched in one `requestAnimationFrame`. Moves that no observer reports, such as a stylesheet change or an animation, are caught within 250 ms: while marks are shown, a timer compares each resolved anchor's box with its last one and lays out again when one changed. The library patches no built-in object or prototype of the page.
+- Each mark is placed from its anchor element's current box (`getBoundingClientRect`) and its fractions, so it moves with the element: on window scroll, on scroll of any scrolling ancestor (scroll listeners with `capture: true`), on resize, on layout changes (`ResizeObserver` on the anchors) and on DOM changes (`MutationObserver` on `document.body`). Updates are batched in one `requestAnimationFrame`. Moves that no observer reports, such as a stylesheet change or an animation, are caught within 250 ms: while marks are shown, a timer compares each resolved anchor's rendered state and box with the last layout and lays out again when either changes. The library patches no built-in object or prototype of the page.
 - The selector's match is accepted only when it agrees with the anchor's `context`: the same tag, and the same `id`, role, accessible name or text snippet where the context holds one. A match that disagrees is treated as no match. Each layout pass resolves the selector again, so a mark whose element comes back attaches to it again.
-- If the selector finds no accepted element, the mark uses its fallback position and draws as detached (dashed). If the element is present but not rendered (no box, `display: none`, or a hidden ancestor), the mark is not drawn; the thread stays in the threads panel.
-- A mark scrolled out of its clipping ancestor's visible area is clipped with it: it does not draw over content outside that area.
-- Clicking a mark opens its thread.
+- An accepted, rendered anchor has a solid mark (`visible`). An accepted element with no rendered box, including one suppressed by `display: none`, a hidden ancestor or `visibility: hidden`, has a dashed mark at the fallback position (`hidden`). With no accepted element, it has a dashed mark with a cross below it at the fallback position (`gone`). Each has an accessible description of the anchor’s state.
+- A mark scrolled out of its clipping ancestor's visible area is clipped with it: it does not draw over content outside that area. Clipping and scrolling out of the viewport do not change a rendered anchor’s state.
+- Clicking any mark opens its thread. Choosing a thread with a hidden or gone anchor scrolls to the fallback position.
+- While a thread’s marks are enabled, the library reports its initial mark state and transitions via `POST /presence`. Each observation includes the browser time and the current value of `state()` when supplied. A new host state string alone does not trigger a report. Requests are batched. The library retries transient failures and keeps the newest pending observation per thread while a request is in flight or delayed.
 
 ### The thread
 
-- A box beside the mark: each comment with its author, its time and its text (plain text, never parsed as HTML), and a field to reply.
+- A box beside the mark: the saved page state and location when present, each comment with its author, its time and its text (plain text, never parsed as HTML), and a field to reply.
 - Actions: **Reply**, **Close thread** / **Reopen thread**, **Delete comment** (on each comment), **Delete thread**. Deletes ask for confirmation in a small box drawn by the library inside the thread box, never a browser `confirm()`: the question, **Delete** in red and **Cancel**. Esc or a press outside the box cancels it.
 - A user may delete only their own comments, and a thread only when every comment in it is theirs. Close and reopen are open to every user.
 - The library fetches the page's threads when the page key changes, when it opens, and every 30 seconds while marks are shown.
@@ -122,6 +131,8 @@ A missing or invalid required setting stops the service with an error that names
 - **person**: name (unique; 1 to 32 characters of `a`–`z`, `0`–`9`, `_` and `-`, starting with a letter or digit), the hash of the current invite token, created.
 - **device**: id, person, the hash of its session token, created, last used, user agent, revoked.
 - **thread**: id, page, url, anchor (JSON), status (`open` or `closed`), created, created by, closed at, closed by.
+- **thread context**: optional captured `state`, `location` and `snapshot`, exposed as fields on the thread.
+- **presence**: the last report accepted for a thread, exposed as `presence: {mark, at, state?}`. Absent until a report arrives.
 - **comment**: id, thread, author, text, created, edited never.
 
 Tokens are 32 random bytes, base64url. The service stores only their SHA-256.
@@ -142,7 +153,8 @@ All bodies are JSON. Errors are `{"error": "<code>", "message": "<sentence>"}`.
 | `GET /me` | session | `{name}`. |
 | `GET /threads?page=<key>&status=open\|closed\|all` | session, admin | Threads with their comments. Without `page`: every page. Default status `all`. |
 | `GET /threads/<id>` | session, admin | One thread with its comments. |
-| `POST /threads` `{page, url, anchor, text}` | session, admin | Creates a thread with its first comment. `url` is the page's full address when the thread was made (`location.origin + location.pathname + location.search`), at most 2,048 characters; the service stores it as given. |
+| `POST /threads` `{page, url, anchor, text, state?, location?, snapshot?}` | session, admin | Creates a thread with its first comment and optional captured context. `url` is the page's full address when the thread was made (`location.origin + location.pathname + location.search`), at most 2,048 characters; the service stores it as given. |
+| `POST /presence` `{reports: [{id, mark, at, state?}]}` | session | Stores the last accepted report per existing thread and returns `{ok: true}`. Unknown thread IDs are ignored, including threads deleted since the browser loaded them. |
 | `POST /threads/<id>/comments` `{text}` | session, admin | Adds a reply. |
 | `POST /threads/<id>/close`, `/reopen` | session, admin | Changes the status. |
 | `DELETE /threads/<id>/comments/<cid>` | author, admin | Deletes a comment. Deleting the last comment deletes the thread. |
@@ -156,14 +168,16 @@ All bodies are JSON. Errors are `{"error": "<code>", "message": "<sentence>"}`.
 ### Limits
 
 - Each device session: 30 writes and 120 reads per minute. `POST /join`: 10 per minute per client IP (the `X-Forwarded-For` first address when `UI_FEEDBACK_TRUST_PROXY=1`, else the socket address). Over a limit: 429 with `Retry-After`. The admin token has no limit. Counters live in memory.
+- Presence has a separate limit of 30 requests per minute per device, with 1 to 25 different positive safe integer thread IDs per request. A report’s `mark` is `visible`, `hidden` or `gone`, and `at` is a UTC timestamp in the form produced by `Date.toISOString()` with a four-digit year. The service validates the full batch before writing.
+- A supplied state or location string must contain 1 to 200 Unicode code points and have no surrounding whitespace. Location accepts only the optional `role`, `name` and `heading` strings. A supplied snapshot must be a nonempty string of at most 8,192 UTF-8 bytes.
 - A comment text is 1 to 5,000 characters after trimming. A request body is at most 64 KB (413 above). An anchor is at most 16 KB of JSON.
 
 ## The tool
 
 `bin/ui-feedback <command>`, reading `UI_FEEDBACK_URL` and `UI_FEEDBACK_ADMIN_TOKEN` from the environment or from a file named by `--env <file>`. Every command is one or more API calls. `--json` prints the raw response.
 
-- `list [--page <key>] [--status open|closed|all]`: one line per thread: id, status, page, anchor summary, comment count, last comment's author and time.
-- `show <id>`: the thread in full: page and full URL (the thread's `url`), the anchor (selector, point or rectangle, context, viewport, user agent), and every comment with author, time and text.
+- `list [--page <key>] [--status open|closed|all]`: one line per thread: id, status, page, anchor summary, comment count, last comment's author and time, then the saved state, location, and last reported mark state, its time and reported page state when present.
+- `show <id>`: the thread in full: page and full URL (the thread's `url`), the anchor (selector, point or rectangle, context, viewport, user agent), every comment with author, time and text, and the saved state, location, snapshot HTML and last reported mark state, its time and reported page state when present.
 - `reply <id> <text> [--as <name>]`, `close <id>`, `reopen <id>`, `delete <id>`, `delete-comment <id> <cid>`.
 - `invite <name>` (prints the link), `people`, `revoke <name>`, `revoke-device <id>`.
 
@@ -175,7 +189,7 @@ All bodies are JSON. Errors are `{"error": "<code>", "message": "<sentence>"}`.
   - in comment mode, clicks, double clicks, drags, wheel and keys do not reach the page (the example page counts every event it receives);
   - a point and a rectangle are created, posted and drawn;
   - after scrolling the window, scrolling a nested scroll area, resizing, and inserting content above the anchor, each mark is within 1 px of where its fractions put it on the anchor's current box;
-  - a removed anchor draws detached; a hidden one is not drawn; a mark scrolled out of its scroll area is clipped;
+  - visible, hidden and gone marks are distinguishable and open their threads; a mark scrolled out of its scroll area is clipped;
   - replies, close, reopen, both deletes and their rights;
   - show and hide, the threads panel, navigation by `pushState` changes the threads shown;
   - the invite link joins and leaves the address clean; a revoked device sees "Not invited";
