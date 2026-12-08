@@ -115,7 +115,7 @@ test('keeps marks within 1 px across window scroll, nested scroll, resize and in
   expect((await settled()).y).toBeCloseTo(baseline.y + 18, 0);
 });
 
-test('detaches removed anchors, hides hidden anchors, and clips scrolling marks', async ({ page, service }) => {
+test('draws fallback marks for hidden and gone anchors and clips scrolling marks', async ({ page, service }) => {
   await join(page, service);
   const target = page.locator('#point-target');
   await target.scrollIntoViewIfNeeded();
@@ -128,23 +128,40 @@ test('detaches removed anchors, hides hidden anchors, and clips scrolling marks'
   const id = await threadId(service, 'May detach');
   const pin = mark(page, id);
   await target.evaluate(element => { element.parentElement.hidden = true; });
-  await expect(pin).toBeHidden();
+  await expect(pin).toHaveAccessibleDescription('Hidden element');
+  await expect(pin).toHaveCSS('border-top-style', 'dashed');
+  await expect(pin.locator('.mark-cross')).toBeHidden();
+  await pin.click();
+  await expect(page.getByRole('dialog', { name: 'Thread' }).getByText('May detach')).toBeVisible();
+  await page.getByRole('button', { name: 'Close thread view' }).click();
   await choose(page, 'Threads');
   await expect(page.getByRole('dialog', { name: 'Threads' }).getByText('May detach')).toBeVisible();
   await page.getByRole('button', { name: 'Close panel' }).click();
   await target.evaluate(element => { element.parentElement.hidden = false; });
-  await expect(pin).toBeVisible();
+  await expect(pin).toHaveAccessibleDescription('Visible element');
+  await expect(pin).toHaveCSS('border-top-style', 'solid');
+  await pin.click();
+  await expect(page.getByRole('dialog', { name: 'Thread' }).getByText('May detach')).toBeVisible();
+  await page.getByRole('button', { name: 'Close thread view' }).click();
   await target.evaluate(element => element.remove());
   await page.mouse.move(5, 120);
   await page.mouse.wheel(0, 45);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(initialScroll);
   const actualScroll = await page.evaluate(() => scrollY);
+  await expect(pin).toHaveAccessibleDescription('Element not on the page');
   await expect(pin).toHaveCSS('border-top-style', 'dashed');
+  const cross = pin.locator('.mark-cross');
+  await expect(cross).toBeVisible();
+  await expect.poll(async () => (await cross.boundingBox()).y - (await pin.boundingBox()).y).toBeGreaterThan(28);
   await withinOne(async () => {
     const box = await pin.boundingBox();
     return box ? Math.max(Math.abs(box.x + box.width / 2 - docX),
       Math.abs(box.y + box.height / 2 + actualScroll - docY)) : Infinity;
   });
+
+  await pin.click();
+  await expect(page.getByRole('dialog', { name: 'Thread' }).getByText('May detach')).toBeVisible();
+  await page.getByRole('button', { name: 'Close thread view' }).click();
 
   const area = page.locator('#area-target');
   const release = await markRectangle(page, area);

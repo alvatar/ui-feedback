@@ -209,7 +209,7 @@ test('tracks anchor motion with unchanged observed sizes', async ({ page, servic
   await expect.poll(async () => (await pin.boundingBox()).x).toBeCloseTo(before.x + 34, 1);
 });
 
-test('draws rendered visibility overrides and hides a transparent ancestor', async ({ page, service }) => {
+test('draws rendered visibility overrides and uses fallback for a transparent ancestor', async ({ page, service }) => {
   await join(page, service);
   const target = page.locator('#point-target');
   await markPoint(page, target);
@@ -221,7 +221,7 @@ test('draws rendered visibility overrides and hides a transparent ancestor', asy
   });
   await expect(pin).toBeVisible();
   await target.evaluate(node => { node.parentElement.style.opacity = '0'; });
-  await expect(pin).toBeHidden();
+  await expect(pin).toHaveAccessibleDescription('Hidden element');
   await choose(page, 'Threads');
   await expect(page.getByRole('dialog', { name: 'Threads' }).getByText('Visibility test')).toBeVisible();
 });

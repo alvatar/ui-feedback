@@ -1,7 +1,7 @@
 import { admin } from '../support/service.mjs';
 import { expect, join, mark, markPoint, post, test } from './support.mjs';
 
-test('hides an anchor whose text contains repeated whitespace', async ({ page, service }) => {
+test('keeps the identity of a hidden anchor whose text contains repeated whitespace', async ({ page, service }) => {
   await join(page, service);
   const target = page.locator('#point-target');
   await target.evaluate(node => {
@@ -20,7 +20,7 @@ test('hides an anchor whose text contains repeated whitespace', async ({ page, s
   await expect(pin).toBeVisible();
   await expect(pin).toHaveCSS('border-top-style', 'solid');
   await target.evaluate(node => { node.parentElement.style.display = 'none'; });
-  await expect(pin).toBeHidden();
+  await expect(pin).toHaveAccessibleDescription('Hidden element');
   await target.evaluate(node => { node.parentElement.style.display = ''; });
   await expect(pin).toBeVisible();
   await expect(pin).toHaveCSS('border-top-style', 'solid');

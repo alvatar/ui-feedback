@@ -51,7 +51,10 @@ export function cors(request, response, origins) {
   const origin = request.headers.origin;
   const allowed = origins.includes(origin);
   if (origins.length) response.setHeader('Vary', 'Origin');
-  if (allowed) response.setHeader('Access-Control-Allow-Origin', origin);
+  if (allowed) {
+    response.setHeader('Access-Control-Allow-Origin', origin);
+    response.setHeader('Access-Control-Expose-Headers', 'Retry-After');
+  }
   if (request.method !== 'OPTIONS' || !request.headers['access-control-request-method']) return false;
   if (!allowed) throw new HttpError(403, 'origin_forbidden', 'This origin is not allowed.');
   response.writeHead(204, {
